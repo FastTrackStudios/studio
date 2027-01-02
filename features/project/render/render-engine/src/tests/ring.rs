@@ -89,9 +89,9 @@ fn each_range_of_a_hit_has_its_own_fade_past_400_ms() {
             near(fade.db_per_second.unwrap(), 20_000.0 / known, 20_000.0 / known * 0.05);
         }
     }
-    // The note is a tone of 0.4: its RMS is 3 dB under that (and a little
-    // less, two cycles into its fade).
-    near(fade(&heard.fades, HitRange::Note).peak_db, 20.0 * (0.4_f64).log10() - 3.01, 0.6);
+    // The note is a tone of 0.4: its RMS is 3 dB under that (and some
+    // less: two cycles of its fade, and the band's own rise).
+    near(fade(&heard.fades, HitRange::Note).peak_db, 20.0 * (0.4_f64).log10() - 3.01, 0.9);
     assert_eq!(heard.sum.decay_20db_ms, None, "the averaged stretch ends at 400 ms");
     assert_eq!((heard.soft, heard.loud), (None, None), "all as loud");
 }

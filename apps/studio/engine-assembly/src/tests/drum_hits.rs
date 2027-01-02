@@ -69,9 +69,9 @@ fn found(engine: &Engine) {
     group.events = HITS
         .iter()
         .enumerate()
-        .map(|(n, at)| Event::new(EventId(n as u64 + 1), ClassLabel::new("Tom 1"), *at))
+        .map(|(n, at)| Event::new(EventId((n + 1).to_string()), ClassLabel::new("Tom 1"), *at))
         .collect();
-    group.events.push(Event::new(EventId(9), ClassLabel::new("Snare"), 6.0));
+    group.events.push(Event::new(EventId("9".into()), ClassLabel::new("Snare"), 6.0));
     engine
         .execute(EngineAction::Project(project::ProjectAction::Editing(
             EditingAction::AddEditGroup { group },

@@ -43,7 +43,7 @@ pub(crate) fn hits_of(song: &ProjectState, sum: TrackId, of: &HitsOf) -> Result<
     let failed = |why: String| ListenError::Failed { why };
     let drum = match &of.drum {
         Some(drum) => drum.clone(),
-        None => sound_path::drum_of(&song.tracks, sum)
+        None => ::sound_path::drum_of(&song.tracks, sum)
             .ok_or_else(|| failed("the sum's name is no one drum's: name it in `of.drum`, as `Snare` or `Tom 2`".into()))?,
     };
     let (every, known) = hits_named(song, &drum);
