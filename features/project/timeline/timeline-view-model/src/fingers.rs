@@ -11,7 +11,8 @@
 //! when the view says it can be (it's selected) *and* the finger was still
 //! on it for [`HOLD_MS`]; a finger that moves sooner scrolls, whatever it
 //! came down on. A level is taken only by a finger that sets off along its
-//! line; one that sets off up or down scrolls. A second finger lets go of
+//! line, at once or after a rest; one that sets off up or down scrolls, or
+//! after a rest takes the track. A second finger lets go of
 //! what was held, unchanged.
 
 use tool::Point;
@@ -79,9 +80,12 @@ pub enum Said {
     },
     /// What's selected is taken, where the finger came down on it.
     Took(Point),
-    /// A level is taken, by the finger that came down here and goes along
-    /// its line.
-    Slid(Point),
+    /// A level is taken, by the finger that came down at `from` and goes
+    /// along its line: it's at `to` now, and the level is already on its way.
+    Slid {
+        from: Point,
+        to: Point,
+    },
     /// It's held here now.
     Moved(Point),
     /// It's let go here.
@@ -89,7 +93,7 @@ pub enum Said {
     /// It's let go where it was: nothing is changed.
     Dropped,
     /// One rested here: a long press. Moved on from here, it takes what's
-    /// under it ([`Said::Took`]).
+    /// under it ([`Said::Took`]), or slides a level it goes along.
     Rested(Point),
     Tapped(Point),
     /// The second of two taps, after [`Said::Tapped`] for the first.
@@ -131,6 +135,7 @@ enum Doing {
     },
     Resting {
         at: Point,
+        holds: Holds,
     },
     Holding {
         at: Point,
@@ -167,6 +172,12 @@ fn spread(a: Point, b: Point) -> Point {
         x: (a.x - b.x).abs(),
         y: (a.y - b.y).abs(),
     }
+}
+
+/// Whether a finger from `a` to `b` goes along a level's line.
+fn goes_along(a: Point, b: Point) -> bool {
+    let gone = spread(a, b);
+    gone.x > gone.y * ALONG
 }
 
 fn far(a: Point, b: Point) -> f64 {
@@ -214,8 +225,8 @@ impl Fingers {
     /// finger is where it was.
     pub fn rested(&mut self, turn: u32) -> Said {
         match self.doing {
-            Doing::Waiting { at, .. } if turn == self.turn => {
-                self.doing = Doing::Resting { at };
+            Doing::Waiting { at, holds, .. } if turn == self.turn => {
+                self.doing = Doing::Resting { at, holds };
                 self.tapped = None;
                 Said::Rested(at)
             }
@@ -233,7 +244,7 @@ impl Fingers {
                 let (across, down) = ((first.x - at.x).abs(), (first.y - at.y).abs());
                 let taken = match holds {
                     Holds::Still if now - since >= HOLD_MS => Some(Said::Took(at)),
-                    Holds::Along if across > down * ALONG => Some(Said::Slid(at)),
+                    Holds::Along if goes_along(at, first) => Some(Said::Slid { from: at, to: first }),
                     Holds::Rested | Holds::Still | Holds::Along => None,
                 };
                 if let Some(taken) = taken {
@@ -251,9 +262,15 @@ impl Fingers {
                 self.scrolls(first, line, now);
                 Said::Nothing
             }
-            Doing::Resting { at } if far(at, first) > STILL_PX => {
+            // A page that draws slowly sees a finger's first moves late: a
+            // level it goes along is still what it came for, rested or not.
+            Doing::Resting { at, holds } if far(at, first) > STILL_PX => {
                 self.doing = Doing::Holding { at: first };
-                Said::Took(at)
+                if holds == Holds::Along && goes_along(at, first) {
+                    Said::Slid { from: at, to: first }
+                } else {
+                    Said::Took(at)
+                }
             }
             Doing::Holding { .. } => {
                 self.doing = Doing::Holding { at: first };
@@ -516,32 +533,41 @@ mod tests {
         let mut fingers = Fingers::default();
         // Along, as a thumb goes: not quite level.
         let said = dragged(&mut fingers, (p(100.0, 300.0), p(180.0, 330.0)), 0.0, Holds::Along);
-        assert_eq!(said.iter().filter(|said| matches!(said, Said::Slid(_))).count(), 1);
-        assert!(said.contains(&Said::Slid(p(100.0, 300.0))), "{said:?}");
+        assert_eq!(said.iter().filter(|said| matches!(said, Said::Slid { .. })).count(), 1);
+        let slid = Said::Slid {
+            from: p(100.0, 300.0),
+            to: p(116.0, 306.0),
+        };
+        assert!(said.contains(&slid), "{said:?}");
         assert!(!said.iter().any(|said| matches!(said, Said::Scrolled(_))), "{said:?}");
         assert_eq!(fingers.up(0, 100.0), Said::LetGo(p(180.0, 330.0)));
         // Down, leaning, and evenly both ways, however long it was still.
         for (to, still) in [(p(105.0, 200.0), 0.0), (p(150.0, 200.0), 0.0), (p(180.0, 380.0), HOLD_MS * 2.0)] {
             let mut fingers = Fingers::default();
             let said = dragged(&mut fingers, (p(100.0, 300.0), to), still, Holds::Along);
-            let taken = |said: &Said| matches!(said, Said::Slid(_) | Said::Took(_) | Said::Moved(_));
+            let taken = |said: &Said| matches!(said, Said::Slid { .. } | Said::Took(_) | Said::Moved(_));
             assert!(!said.iter().any(taken), "to {to:?}: {said:?}");
             assert!(scrolled(&said).y.abs() > 60.0, "to {to:?}: {said:?}");
         }
     }
 
     #[test]
-    fn a_long_press_on_a_level_and_a_drag_along_it_take_what_a_long_press_does() {
-        let mut fingers = Fingers::default();
-        let Said::Wait(turn) = fingers.down(&[p(50.0, 50.0)], 0.0, Holds::Along, false) else {
-            panic!("it waits");
+    fn a_level_rested_on_first_still_slides_along_and_a_drag_off_it_takes_the_track() {
+        let at = p(100.0, 50.0);
+        let rested = |to: Point| {
+            let mut fingers = Fingers::default();
+            let Said::Wait(turn) = fingers.down(&[at], 0.0, Holds::Along, false) else {
+                panic!("it waits");
+            };
+            assert_eq!(fingers.rested(turn), Said::Rested(at));
+            fingers.moved(&[to], 600.0)
         };
-        assert_eq!(fingers.rested(turn), Said::Rested(p(50.0, 50.0)));
-        assert_eq!(
-            fingers.moved(&[p(90.0, 50.0)], 600.0),
-            Said::Took(p(50.0, 50.0)),
-            "the track, not its level"
-        );
+        for to in [p(60.0, 50.0), p(140.0, 60.0)] {
+            assert_eq!(rested(to), Said::Slid { from: at, to });
+        }
+        for to in [p(100.0, 20.0), p(110.0, 80.0)] {
+            assert_eq!(rested(to), Said::Took(at), "the track, to {to:?}");
+        }
     }
 
     #[test]
