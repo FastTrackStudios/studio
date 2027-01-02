@@ -183,6 +183,7 @@ fn owner_name(project: &ProjectState, owner: Owner) -> String {
             track.map_or_else(|| "An item".to_owned(), |track| format!("An item on {}", name(project, track)))
         }
         Owner::Master => "The master".to_owned(),
+        Owner::Mastering => "The mastering section".to_owned(),
         Owner::Monitoring => "The monitoring".to_owned(),
     }
 }
@@ -191,7 +192,7 @@ fn owner_tracks(project: &ProjectState, owner: Owner) -> Vec<TrackId> {
     match owner {
         Owner::Track(id) | Owner::Input(id) => vec![id],
         Owner::Item(id) => project.items.get(id).map(|item| item.track).into_iter().collect(),
-        Owner::Master | Owner::Monitoring => Vec::new(),
+        Owner::Master | Owner::Mastering | Owner::Monitoring => Vec::new(),
     }
 }
 
