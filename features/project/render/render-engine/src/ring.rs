@@ -57,7 +57,9 @@ pub fn tails(stereo: &[f32], rate: u32, from: f64, hits: &[f64], others: &[f64],
                 let (start, hit, end) = (frame(at - SETTLE_S), frame(*at), frame(at + room));
                 Tail {
                     samples: stereo[2 * start..2 * end]
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|f| (f64::from(f[0]) + f64::from(f[1])) / 2.0)
                         .collect(),
                     hit: hit - start,

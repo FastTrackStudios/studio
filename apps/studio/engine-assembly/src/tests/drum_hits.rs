@@ -107,7 +107,7 @@ fn a_drums_hits_are_asked_for_by_its_name_and_section() {
     // Named, and between two places.
     let named = call(
         &engine,
-        json!({"action": "listen.listen_hits", "sum": 1, "of": {"drum": "toms", "range": {"from": {"seconds": 1.0}, "to": {"section": "Verse"}}}}),
+        json!({"action": "listen.listen_hits", "sum": 1, "of": {"drum": "toms", "range": {"from": 1.0, "to": {"section": "Verse"}}}}),
     );
     assert_eq!(hits(&named), [1.5]);
     for (of, says) in [

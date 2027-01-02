@@ -127,7 +127,8 @@ with the drum's folder as `sum`. The hits are the drum's by name, or seconds:
 `of` takes the drum the folder is named for unless told (`Kick`, `Snare`,
 `Tom 2`, `Toms`), from what the drum edit found, where each stroke plays now,
 else from the song's hit items and markers. `section` is every section of that
-name.
+name; `range` is between two places, as in `listen_compare`
+(`{"from": 31.2, "to": {"section": "Chorus 2"}}`).
 
 - `fades` has one row a range: `whole`, `note` (half an octave each side of
   `note_hz`, the drum's lowest strong note), `body` (an octave above it to 2 kHz) and `attack`
