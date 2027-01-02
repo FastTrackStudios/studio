@@ -186,10 +186,10 @@ pub trait Host: Send + Sync {
             name: format!("{} on another song", request.action.name()),
         }))
     }
-    /// Why an agent's request called `name`, which to a show is `class`,
-    /// isn't done now (somebody listens). None when it may be.
-    fn held(&self, name: &str, class: show_mode::Class) -> Option<Refusal> {
-        let _ = (name, class);
+    /// Why an agent's request called `name` isn't done now, one that may
+    /// change the song or what plays: somebody listens. None when it may be.
+    fn held(&self, name: &str) -> Option<Refusal> {
+        let _ = name;
         None
     }
     fn settings(&self, _args: &Value) -> Result<Value, String> {
@@ -779,14 +779,17 @@ impl Gate {
     }
 }
 
-/// Why `action` isn't done for an agent now, if `host` holds it. A step that
-/// was begun may always be ended.
-fn held(host: &dyn Host, action: &actions::Action) -> Option<Refusal> {
-    let ends = matches!(
-        action,
-        actions::Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. })
-    );
-    (!ends).then(|| host.held(&action.name().to_string(), action.class())).flatten()
+/// Why the action `run` asks for isn't done for an agent now, if `host` holds
+/// it. Every agent's action comes by here, and it's the catalog that says
+/// which may pass ([`actions::Entry::leaves_the_sound`]). One whose arguments
+/// are wrong (`parsed`) is told of this first: they don't matter yet.
+fn held(host: &dyn Host, run: &Value, parsed: Result<&actions::Action, &ActionError>) -> Option<Refusal> {
+    let entry = match parsed {
+        Ok(action) => action.entry(),
+        // A name that isn't an action's is refused as that.
+        Err(_) => actions::entry_named(run["action"].as_str()?)?,
+    };
+    (!entry.leaves_the_sound()).then(|| host.held(&entry.name.to_string())).flatten()
 }
 
 /// What a request that is no action is called, when it may change the song
@@ -851,7 +854,7 @@ fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) ->
         }
         if request.get("run").is_none()
             && let Some(name) = edit_named(&request)
-            && let Some(why) = host.held(name, show_mode::Class::Edit)
+            && let Some(why) = host.held(name)
         {
             writeln!(out, "{}", json!({ "id": id, "error": why.to_string() }))?;
             continue;
@@ -867,10 +870,11 @@ fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) ->
                 })
                 .and_then(actions::Action::from_value)
                 .map(|action| Request { by, action });
+            let held = held(host, run, parsed.as_ref().map(|parsed| &parsed.action));
             match parsed {
                 Ok(parsed) => {
                     let ran = match gate.passes.check(&standing, named, Scope::of(&parsed.action)) {
-                        Ok(()) => match held(host, &parsed.action) {
+                        Ok(()) => match held {
                             Some(why) => Err(why),
                             None => steps.run(window, song, parsed),
                         },
@@ -884,7 +888,7 @@ fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) ->
                         Err(refusal) => json!({ "id": id, "refused": refusal }),
                     }
                 }
-                Err(why) => json!({ "id": id, "refused": Refusal::Action(why) }),
+                Err(why) => json!({ "id": id, "refused": held.unwrap_or(Refusal::Action(why)) }),
             }
         } else if let Some(asked) = request.get("passes") {
             // A person's to give and take: not an agent's own.

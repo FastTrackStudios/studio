@@ -213,6 +213,7 @@ fn a_dropout_stands_out_for_a_minute_in_the_bar_and_the_icon() {
 
 #[test]
 fn listening_is_switched_on_from_the_list_and_said_in_the_bar() {
+    use jobs::Jobs as _;
     let mut room = Room::new(engine(), 0);
     let cody = room.join(1, "Cody");
     room.pump();
@@ -232,7 +233,18 @@ fn listening_is_switched_on_from_the_list_and_said_in_the_bar() {
     assert!(engine.show_mode().listening.is_some());
     let said = |window: &mut Headless| window.in_runtime(|| crate::status::describe(&screen))["notices"]["other"].to_string();
     assert!(said(&mut window).contains("Listening"), "{}", said(&mut window));
+    // A render says in the list that it waits, and after it that it goes on.
+    let render = engine.jobs.start("Rendering".into(), 0, true);
+    let listed = |window: &mut Headless, at_ms: f64| {
+        window.in_runtime(|| screen.status.sample(&screen, false));
+        rested(window, at_ms);
+        window.tree().snapshot()
+    };
+    assert!(listed(&mut window, 1_700.0).contains("Waits while you listen"));
     press(&mut window, "status-listening", 2_000.0);
     assert!(engine.show_mode().listening.is_none());
     assert!(!said(&mut window).contains("Listening"));
+    let after = listed(&mut window, 2_700.0);
+    assert!(after.contains("Rendering") && !after.contains("Waits while"));
+    engine.jobs.finish(render);
 }

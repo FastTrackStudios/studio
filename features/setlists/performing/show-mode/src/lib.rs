@@ -99,18 +99,6 @@ pub struct Listening {
     pub since: i64,
 }
 
-impl Listening {
-    /// Whether an agent's action of `class` is done now. Background work is
-    /// taken: it waits until the listening is over.
-    #[must_use]
-    pub fn lets_an_agent(self, class: Class) -> bool {
-        match class {
-            Class::Live | Class::Background | Class::Save => true,
-            Class::Edit => false,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ShowModeAction {
@@ -124,10 +112,11 @@ pub enum ShowModeAction {
     CheckShow,
     /// Somebody listens now, here or on a phone: renders, bounces, listens
     /// and measurements wait in `jobs.list_jobs` until `stop_listening`, and
-    /// edits by agents are refused with the reason. A listen or measurement
+    /// whatever an agent asks that changes the song or what plays is refused
+    /// with the reason, faders, play and stop too. A listen or measurement
     /// that answers with what it heard waits 60 s at most and is then
-    /// refused too. Reads, playing and a person's own edits go on. On
-    /// already: nothing changes. Ends with the app.
+    /// refused too. Reads and all a person does go on. On already: nothing
+    /// changes. Ends with the app.
     StartListening,
     /// What waited goes on, and agents may edit again. Off already:
     /// nothing changes.
