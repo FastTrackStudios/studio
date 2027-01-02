@@ -16,6 +16,8 @@ mod tests;
 
 use std::collections::BTreeSet;
 
+pub use items::far;
+
 use history::ChangeKind;
 use mix_snapshot::{Snapshot, SnapshotAction};
 use project::{ProjectState, lanes::Owner};
@@ -30,6 +32,9 @@ pub struct Said {
     pub kind: ChangeKind,
     /// The one track it changed, when it changed one.
     pub track: Option<TrackId>,
+    /// It moved a whole edited kit, or many clips a little: what a slip of
+    /// the hand does unseen.
+    pub slid: bool,
 }
 
 /// How many different changes a step names before it counts the rest.
@@ -81,7 +86,7 @@ pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
     let mut changes = tracks(&before.tracks, &after.tracks);
     strips::changes(before, after, &mut changes);
     chains::changes(before, after, &mut changes);
-    items::changes(before, after, &mut changes);
+    let slid = items::changes(before, after, &mut changes);
     rest(before, after, &mut changes);
     let kind = changes.first()?.kind;
     let mut on = changes.iter().map(|change| change.on);
@@ -93,6 +98,7 @@ pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
         words: together(&changes, before, after),
         kind,
         track,
+        slid,
     })
 }
 

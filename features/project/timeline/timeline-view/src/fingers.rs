@@ -34,6 +34,9 @@ pub(crate) struct Does {
     pub pointing: Pointing,
     /// The gesture under way dropped, nothing changed (Escape's).
     pub drop_it: Rc<dyn Fn()>,
+    /// The tracks of edited kits: what's on them is held only after a rest,
+    /// so a scroll begun slowly doesn't drag a kit off its place.
+    pub edited: Rc<std::collections::BTreeSet<track::TrackId>>,
     /// A view's move, drawn on the canvas's next frame.
     pub move_view: Callback<TimelineAction>,
     pub scene: SceneRef,
@@ -171,9 +174,21 @@ impl Hand {
         self.0.anchor.take()
     }
 
+    /// Whether an edited kit's lane is under a finger at `at`.
+    fn is_edited(&self, at: Point) -> bool {
+        let Some(does) = self.doing().filter(|does| !does.edited.is_empty()) else {
+            return false;
+        };
+        Self::lane_at(&does, at).is_some_and(|(track, _)| does.edited.contains(&track))
+    }
+
     fn row_at(&self, at: Point) -> Option<(track::TrackId, f64)> {
         let does = self.doing()?;
         does.panel.as_ref()?;
+        Self::lane_at(&does, at)
+    }
+
+    fn lane_at(does: &Does, at: Point) -> Option<(track::TrackId, f64)> {
         let on = (does.lanes_at)(at.x, at.y)?;
         let geometry = (does.geometry)()?;
         let lane = geometry
@@ -195,7 +210,7 @@ impl Hand {
         let holds = match *down {
             [at] if self.doing().is_some_and(|does| self.folder(&does, at).is_some()) => Holds::Rested,
             [at] if self.level(at).is_some() => Holds::Along,
-            [at] if self.held(at).is_some() => Holds::Still,
+            [at] if self.held(at).is_some() && !self.is_edited(at) => Holds::Still,
             _ => Holds::Rested,
         };
         let said = self.0.fingers.borrow_mut().down(&down, self.now(), holds, caught);

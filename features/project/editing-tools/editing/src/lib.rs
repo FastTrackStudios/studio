@@ -48,6 +48,7 @@ pub mod request;
 pub mod scope;
 pub mod service;
 pub mod settings;
+pub mod standing;
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +77,7 @@ pub use request::{
 pub use scope::{Scope, ScopeError, Span};
 pub use service::{EditAnswer, Editor, Section, Song};
 pub use settings::{DetectPatch, DetectSettings, Fills, Method, Patch, PlanStep, STRAIGHT, Settings, Target, Trust, Where};
+pub use standing::{MovedClip, MovedClips, MovedRun};
 
 /// The `daw.edit` wire's version: a provider declares it, a host asks for
 /// `^0.3` (`daw-edit/src/lib.rs` at `6985ad98f`).

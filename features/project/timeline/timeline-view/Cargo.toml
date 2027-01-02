@@ -83,6 +83,7 @@ media.workspace = true
 audio-item.workspace = true
 
 [dev-dependencies]
+editing.workspace = true
 # A staff through a change of tempo (src/score.rs).
 tempo-map.workspace = true
 tool.workspace = true

@@ -84,6 +84,29 @@ fn called(state: &ProjectState, id: u64) -> String {
     state.tracks.get(TrackId(id)).unwrap().name.clone()
 }
 
+/// Who moved what, and how far, is in the history everybody reads.
+#[test]
+fn clips_moved_say_how_far_to_everyone() {
+    let mut two = pair(&[track(1, "Kick"), item(2, 1), item(3, 1)]);
+    let to = |id: u64, position| -> ProjectAction {
+        ItemAction::MoveItem {
+            id: ItemId(id),
+            track: TrackId(1),
+            position,
+        }
+        .into()
+    };
+    two[0].execute_all(&[to(2, 1.738), to(3, 2.738)]).unwrap();
+    meet(&mut two);
+    assert_eq!(last(&two[1]).label, "Move 2 items 262 ms earlier");
+    assert!(!last(&two[1]).yours);
+    two[0].execute_all(&[to(2, 1.75)]).unwrap();
+    assert_eq!(last(&two[0]).label, "Move item 12 ms later");
+    // Each its own way: no one distance.
+    two[0].execute_all(&[to(2, 2.0), to(3, 5.0)]).unwrap();
+    assert_eq!(last(&two[0]).label, "Move item");
+}
+
 #[test]
 fn a_step_is_reverted_under_another_author_and_undo_takes_the_revert_back() {
     let mut two = pair(&[track(1, "One"), track(2, "Two")]);

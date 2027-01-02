@@ -449,7 +449,7 @@ fn automation_edits_are_named_steps() {
         ("Write automation", false, vec![pass]),
         ("Move automation", true, vec![moved(0.1), moved(0.1), moved(0.1)]),
         ("Scale automation", false, vec![offset]),
-        ("Move item", false, vec![item, moved(0.5)]),
+        ("Move item 500 ms later", false, vec![item, moved(0.5)]),
     ] {
         let (before, steps) = (copy.state(), copy.steps(0, 100).steps.len());
         if dragged {
