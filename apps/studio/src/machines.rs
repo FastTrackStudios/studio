@@ -621,6 +621,14 @@ impl Machines {
         });
     }
 
+    /// The person here listens where the song is, or no more. Not a [`Do`]:
+    /// an agent may send those, and this is the owner's alone.
+    fn undisturbed(&self, on: bool) {
+        if let Some(visit) = self.visit() {
+            visit.arrives.engine.listen_undisturbed(on);
+        }
+    }
+
     /// Do it. What takes a while is done apart, and [`shown`](Self::shown)
     /// says how it went.
     pub(crate) fn act(self: &Arc<Self>, action: Do) {
@@ -635,11 +643,6 @@ impl Machines {
                 self.now().listens = listens;
                 if let Some(visit) = self.visit() {
                     visit.journey.listen(listens);
-                }
-            }
-            Do::Undisturbed { on } => {
-                if let Some(visit) = self.visit() {
-                    visit.arrives.engine.listen_undisturbed(on);
                 }
             }
             Do::Look { key } => apart(move || {
