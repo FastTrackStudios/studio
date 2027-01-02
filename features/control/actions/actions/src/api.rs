@@ -53,9 +53,6 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("edit.set_strength", ApiVersion::new(1, 81)),
-    ("edit.put_back", ApiVersion::new(1, 79)),
-    ("edit.lock_in_place", ApiVersion::new(1, 79)),
-    ("edit_read.moved_clips", ApiVersion::new(1, 79)),
     ("edit.put_back", ApiVersion::new(1, 80)),
     ("edit.lock_in_place", ApiVersion::new(1, 80)),
     ("edit_read.moved_clips", ApiVersion::new(1, 80)),
