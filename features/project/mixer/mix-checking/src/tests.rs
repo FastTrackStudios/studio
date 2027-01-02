@@ -424,9 +424,11 @@ fn a_bypassed_effect_in_the_mastering_section_is_said_as_there() {
         bypass: true,
         ..Block::signal("50", "eq")
     };
-    let all = found(&on(&song(), Owner::Mastering, off));
+    let put_by = on(&song(), Owner::Mastering, off);
+    assert_eq!(found(&put_by), [], "the section put by as a whole");
+    let all = found(&on(&put_by, Owner::Mastering, Block::signal("51", "comp")));
     assert_eq!(all.len(), 1);
-    assert_eq!(all[0].what, "The mastering section has 1 bypassed effect: eq");
+    assert_eq!(all[0].what, "The mastering section has 1 bypassed effect: eq. Is it left over?");
     assert!(all[0].tracks.is_empty());
 }
 
