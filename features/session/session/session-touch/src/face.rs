@@ -7,6 +7,7 @@ use effect_chains::{BlockId, Owner};
 use effect_face::{BYPASS, Files, Held};
 use effect_panel::Change;
 use effect_panel::phone::{PhoneFace, PhonePicture};
+use effect_panel::window::Faces;
 use mixer_view_model::inserts;
 use parameters::ParameterId;
 use project::ProjectAction;
@@ -23,8 +24,13 @@ fn ours(processor: &str) -> Option<String> {
 /// What block `id`'s effect has here to be drawn with: `Some(true)` a face
 /// of its own, `None` while that is read.
 pub(crate) fn use_has_face(shown: Option<&Shown>) -> Option<bool> {
+    has_face(try_use_context().as_ref(), shown)
+}
+
+/// [`use_has_face`] of `faces`, this window's: for a callback, where no hook runs.
+pub(crate) fn has_face(faces: Option<&Faces>, shown: Option<&Shown>) -> Option<bool> {
     let effect = shown.and_then(|shown| ours(&shown.block.kind.processor().to_string()));
-    let has = effect_panel::phone::use_has(effect.as_deref().unwrap_or_default());
+    let has = effect_panel::phone::has_in(faces, effect.as_deref().unwrap_or_default());
     if effect.is_some() { has } else { Some(false) }
 }
 
