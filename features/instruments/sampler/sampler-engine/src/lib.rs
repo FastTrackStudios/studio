@@ -59,6 +59,9 @@ const KEPT: usize = 224;
 /// (the control side not collecting), a voice is freed where it ends, on
 /// the audio thread, as it was before.
 const FINISHED: usize = 256;
+/// How long a replaced bank takes to fade out, frames: its ringing drums
+/// neither click nor sound on under the new one's.
+const FADE: usize = 4096;
 
 /// Every parameter's plain value, in the contract's order.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -123,8 +126,9 @@ impl Loaded {
     }
 
     /// Render frames `from..to` of the block into `out`, through `scratch`
-    /// (interleaved stereo, as the bank renders).
-    fn render(&mut self, scratch: &mut [f32], outputs: &mut Outputs<'_>, from: usize, to: usize) {
+    /// (interleaved stereo, as the bank renders). `left`: the frames of its
+    /// fade still to play, for a bank that's leaving.
+    fn render(&mut self, scratch: &mut [f32], outputs: &mut Outputs<'_>, (from, to): (usize, usize), left: Option<usize>) {
         let Some(scratch) = scratch.get_mut(..(to - from) * 2) else {
             return;
         };
@@ -136,8 +140,12 @@ impl Loaded {
                 let Some(channel) = out.channel_mut(side).get_mut(from..to) else {
                     continue;
                 };
-                for (sample, frame) in channel.iter_mut().zip(data.as_chunks::<2>().0) {
-                    *sample += frame[side] * gain;
+                let frames = channel.iter_mut().zip(data.as_chunks::<2>().0);
+                match left {
+                    None => frames.for_each(|(sample, frame)| *sample += frame[side] * gain),
+                    Some(left) => frames.enumerate().for_each(|(at, (sample, frame))| {
+                        *sample += frame[side] * gain * (left.saturating_sub(at) as f32 / FADE as f32);
+                    }),
                 }
             }
         };
@@ -225,6 +233,9 @@ pub struct Sampler {
     /// The bank being played.
     #[init(None)]
     playing: Option<Box<Loaded>>,
+    /// The bank it replaced, and the frames of its fade still to play.
+    #[init(None)]
+    leaving: Option<(Box<Loaded>, usize)>,
     /// Where the pedals and wheels are, for a bank that comes in later.
     #[init(Moved::default())]
     moved: Moved,
@@ -320,8 +331,15 @@ impl SamplerProcessor {
         let _reads = self.offline.then(sampler_bank::offline_reads);
         let mut swaps = 0;
         while let Some(bank) = self.banks.pop() {
-            let replaced = self.playing.replace(bank);
-            self.returns.give(replaced);
+            // One comes back for each that came in, sooner or later.
+            match self.playing.replace(bank) {
+                Some(replaced) => {
+                    if let Some((gone, _)) = self.leaving.replace((replaced, FADE)) {
+                        self.returns.give(Some(gone));
+                    }
+                }
+                None => self.returns.give(None),
+            }
             swaps += 1;
         }
         if swaps > 0 {
@@ -341,19 +359,28 @@ impl SamplerProcessor {
         for event in midi.iter() {
             self.moved.hear(event.bytes);
         }
-        let Some(loaded) = self.playing.as_deref_mut() else { return };
         let frames = (block.frames as usize).min(self.scratch.len() / 2);
+        if let Some((mut bank, left)) = self.leaving.take() {
+            bank.render(&mut self.scratch, outputs, (0, frames), Some(left));
+            let voices_back = &mut self.voices_back;
+            bank.bank.take_finished_voices(|voice| voices_back.give(voice));
+            match left.saturating_sub(frames) {
+                0 => self.returns.give(Some(bank)),
+                left => self.leaving = Some((bank, left)),
+            }
+        }
+        let Some(loaded) = self.playing.as_deref_mut() else { return };
         let mut at = 0;
         for event in midi.iter() {
             let offset = (event.offset as usize).min(frames);
             if offset > at {
-                loaded.render(&mut self.scratch, outputs, at, offset);
+                loaded.render(&mut self.scratch, outputs, (at, offset), None);
                 at = offset;
             }
             loaded.message(event.bytes, event.turn);
         }
         if at < frames {
-            loaded.render(&mut self.scratch, outputs, at, frames);
+            loaded.render(&mut self.scratch, outputs, (at, frames), None);
         }
         let voices_back = &mut self.voices_back;
         loaded.bank.take_finished_voices(|voice| voices_back.give(voice));
@@ -424,12 +451,23 @@ impl SamplerController {
     /// [`Busy`] when [`IN_FLIGHT`] banks haven't come back yet: the
     /// real-time side hasn't run since; try again after its next block.
     pub fn play(&self, bank: SamplerBank) -> Result<(), Busy> {
-        let loaded = Box::new(Loaded::new(bank));
+        self.offer(&mut Some(bank))
+    }
+
+    /// [`play`](Self::play), which takes `bank` only when there's room: one
+    /// that took long to load is kept for another try.
+    ///
+    /// # Errors
+    ///
+    /// As [`play`](Self::play).
+    pub fn offer(&self, bank: &mut Option<SamplerBank>) -> Result<(), Busy> {
         let mut collector = self.collector.lock();
         collector.reserve()?;
-        // `reserve` keeps the banks in flight within the queue's capacity,
-        // so the send has room.
-        let _ = self.send_banks(loaded);
+        if let Some(bank) = bank.take() {
+            // `reserve` keeps the banks in flight within the queue's
+            // capacity, so the send has room.
+            let _ = self.send_banks(Box::new(Loaded::new(bank)));
+        }
         Ok(())
     }
 

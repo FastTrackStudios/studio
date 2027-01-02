@@ -2,11 +2,12 @@
 use super::*;
 use editing::{EditingAction, Shift};
 use sampler_bank::SamplerBank;
-const RATE: usize = 48000;
-const BEFORE: usize = 960;
+pub(super) const RATE: usize = 48000;
+pub(super) const BEFORE: usize = 960;
 const SIZE: usize = 2400;
 
-fn window(song: &ProjectState, track: &editing::GroupTrack, at: f64, folder: &Path) -> Option<Vec<f32>> {
+/// `size` samples of the recording from [`BEFORE`] ahead of `at`.
+pub(super) fn window(song: &ProjectState, track: &editing::GroupTrack, at: f64, folder: &Path, size: usize) -> Option<Vec<f32>> {
     let mut items = song
         .items
         .on(track.track)
@@ -26,7 +27,7 @@ fn window(song: &ProjectState, track: &editing::GroupTrack, at: f64, folder: &Pa
     let start = at - BEFORE as f64 / RATE as f64;
     let from = start.max(item.position);
     wav.seek(((file_offset(item, from)) * rate).round() as u32).ok()?;
-    let frames = ((start + SIZE as f64 / RATE as f64).min(item.end()) - from) * rate;
+    let frames = ((start + size as f64 / RATE as f64).min(item.end()) - from) * rate;
     let count = (frames.ceil() as usize) * n;
     let pcm: Vec<f32> = if spec.sample_format == hound::SampleFormat::Float {
         wav.samples::<f32>().take(count).collect::<Result<_, _>>().ok()?
@@ -38,7 +39,7 @@ fn window(song: &ProjectState, track: &editing::GroupTrack, at: f64, folder: &Pa
             .collect::<Result<_, _>>()
             .ok()?
     };
-    let mut out = vec![0.; SIZE];
+    let mut out = vec![0.; size];
     for (i, v) in out.iter_mut().enumerate() {
         let pos = (start - from + i as f64 / RATE as f64) * rate;
         if pos >= 0. {
@@ -56,29 +57,78 @@ fn file_offset(item: &item::Item, from: f64) -> f64 {
 }
 
 fn strike(bank: &mut SamplerBank, note: u8, output: u32) -> Vec<f32> {
+    strike_through(bank, note, SIZE, |other| f32::from(u8::from(other == output)))
+}
+
+/// `size` samples of one strike, both sides as one: each output at the gain
+/// `level` gives it.
+pub(super) fn strike_through(bank: &mut SamplerBank, note: u8, size: usize, level: impl Fn(u32) -> f32) -> Vec<f32> {
     let _offline = sample_stream::stream::offline_reads();
     bank.panic("kit");
     bank.warm_note_samples("kit", note, 110);
     bank.note_on("kit", note, 110);
-    let mut audio = vec![0.; SIZE];
+    let mut audio = vec![0.; size];
     for chunk in audio.chunks_mut(128) {
         let mut pair = vec![0.; chunk.len() * 2];
         bank.render(&mut pair);
-        if output != 1 {
-            pair.fill(0.);
-            bank.for_each_return(|index, gain, src| {
-                if index + 1 == output as usize {
-                    for (v, s) in pair.iter_mut().zip(src) {
-                        *v += s * gain;
-                    }
-                }
-            });
-        }
+        let first = level(1);
+        pair.iter_mut().for_each(|v| *v *= first);
+        bank.for_each_return(|index, gain, src| {
+            let gain = gain * level(index as u32 + 1);
+            for (v, s) in pair.iter_mut().zip(src) {
+                *v += s * gain;
+            }
+        });
         for (v, frame) in chunk.iter_mut().zip(pair.chunks_exact(2)) {
             *v = 0.5 * (frame[0] + frame[1]);
         }
     }
     audio
+}
+
+/// The kit at `preset`, to be struck here: read as it's needed.
+pub(super) fn offline_bank(preset: &Path) -> Result<SamplerBank, String> {
+    let mut bank = SamplerBank::new(RATE as u32);
+    bank.load_instrument("kit", preset, preset.parent(), "", "")
+        .map_err(|e| e.to_string())?;
+    for cache in bank.sample_caches("kit") {
+        cache.set_live(false);
+    }
+    Ok(bank)
+}
+
+/// The hits of `class` that count: heard, and not another drum's.
+pub(super) fn clear_hits<'a>(group: &'a EditGroup, class: &'a str) -> impl Iterator<Item = &'a editing::Event> {
+    group.events.iter().filter(move |e| {
+        e.class.0 == class && e.peak_db.is_finite() && ![Flag::Bleed, Flag::Unsure, Flag::FalseDouble].iter().any(|&f| e.has(f))
+    })
+}
+
+pub(super) fn close_mic<'a>(group: &'a EditGroup, class: &str) -> Option<&'a editing::GroupTrack> {
+    group.tracks.iter().find(|t| !t.key && t.classes.iter().any(|c| c.0 == class))
+}
+
+/// How a strike lies over the drum's own close mic, over its first clear
+/// hits: what moves it there (ms), whether its polarity is against it, and
+/// how many hits agree.
+pub(super) fn against_the_mic(
+    song: &ProjectState,
+    group: &EditGroup,
+    class: &str,
+    folder: &Path,
+    strike: &[f32],
+) -> Option<(f64, bool, usize)> {
+    let mic = close_mic(group, class)?;
+    let mut fits: Vec<_> = clear_hits(group, class)
+        .filter_map(|e| window(song, mic, e.at, folder, SIZE))
+        .filter(|wave| onset(wave).is_some())
+        .take(12)
+        .filter_map(|wave| fit(&wave, BEFORE, strike))
+        .collect();
+    fits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (ms, ..) = *fits.get(fits.len() / 2)?;
+    let against = fits.iter().filter(|(_, flip, _)| *flip).count();
+    Some((ms, against * 2 > fits.len(), fits.len()))
 }
 
 // Refine the detector's envelope position to the first sample over its floor.
@@ -94,7 +144,7 @@ fn onset(mic: &[f32]) -> Option<usize> {
 
 /// Compare the first 10 ms on either side of an attack, allowing a
 /// sample to start late in its recording. A negative lag advances it.
-fn fit(mic: &[f32], at: usize, sample: &[f32]) -> Option<(f64, bool, f64)> {
+pub(super) fn fit(mic: &[f32], at: usize, sample: &[f32]) -> Option<(f64, bool, f64)> {
     let peak = sample.iter().copied().map(f32::abs).fold(0., f32::max);
     if peak < 1e-6 {
         return None;
@@ -199,15 +249,11 @@ pub(super) fn inspect(
     lines: &mut Vec<String>,
 ) -> Result<Vec<ProjectAction>, String> {
     let mut moves = vec![];
-    let mut bank = SamplerBank::new(RATE as u32);
-    if kit.measure {
-        let preset = Path::new(&kit.preset);
-        bank.load_instrument("kit", preset, preset.parent(), "", "")
-            .map_err(|e| e.to_string())?;
-        for cache in bank.sample_caches("kit") {
-            cache.set_live(false);
-        }
-    }
+    let mut bank = if kit.measure {
+        offline_bank(Path::new(&kit.preset))?
+    } else {
+        SamplerBank::new(RATE as u32)
+    };
     let mut measured = BTreeMap::<u32, Vec<(bool, f64)>>::new();
     let notes = group.written_notes();
     for (class, note) in notes {
@@ -231,7 +277,9 @@ pub(super) fn inspect(
             if !kick && (!kit.measure || examined >= 12) {
                 break;
             }
-            let Some(wave) = window(song, mic, e.at, folder) else { continue };
+            let Some(wave) = window(song, mic, e.at, folder, SIZE) else {
+                continue;
+            };
             let Some(start) = onset(&wave) else { continue };
             let early = BEFORE.saturating_sub(start);
             let repair = kick

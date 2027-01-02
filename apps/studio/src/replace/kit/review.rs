@@ -122,6 +122,7 @@ pub(super) fn customized(path: &Path, drums: &[Drum]) -> Result<String, String> 
             from: e.id.clone(),
             to: "master".into(),
             gain_db: 0.,
+            invert: None,
         }));
     }
     for drum in drums {
@@ -157,6 +158,7 @@ pub(super) fn customized(path: &Path, drums: &[Drum]) -> Result<String, String> 
                         from: format!("{}{port}", engine.id),
                         to: edge.to.clone(),
                         gain_db: edge.gain_db + drum.db,
+                        invert: edge.invert,
                     });
                     outputs += 1;
                 }
@@ -166,6 +168,7 @@ pub(super) fn customized(path: &Path, drums: &[Drum]) -> Result<String, String> 
                     from: engine.id.clone(),
                     to: "master".into(),
                     gain_db: drum.db,
+                    invert: None,
                 });
             }
             *target = engine.id.clone();

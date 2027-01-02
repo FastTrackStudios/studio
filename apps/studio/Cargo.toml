@@ -55,6 +55,7 @@ showcase = ["dep:showcase-kit", "dep:view-fixtures", "audio-files/default", "dep
 
 [dependencies]
 alignment-dsp.workspace = true
+analysis-dsp.workspace = true
 dsp-core = {workspace=true,features=["audio","loudness"]}
 url = "2"
 notes-view.workspace = true

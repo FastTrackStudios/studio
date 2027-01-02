@@ -1,6 +1,9 @@
 //! A kit follows the edit group's markers. Never write a second MIDI part.
 mod measure;
 mod review;
+pub(crate) mod suggest;
+pub(crate) mod swap;
+pub(crate) mod swap_view;
 pub(crate) mod view;
 use super::{Plan, change};
 use editing::{EditGroup, Flag, Playing};
@@ -90,7 +93,7 @@ pub(crate) fn build(song: &ProjectState, args: &serde_json::Value, folder: &Path
         .flat_map(|l| &l.blocks)
         .any(|b| b.key.as_ref() == Some(&key))
     {
-        return Err("A sampler already follows these hits".into());
+        return Err("A sampler already follows these hits. mix.swap_drums gives it another sound".into());
     }
     let path = Path::new(&kit.preset);
     if !path.is_absolute() || !path.is_file() || path.extension().is_none_or(|ext| ext != "signalpreset") {
