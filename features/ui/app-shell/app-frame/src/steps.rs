@@ -60,9 +60,10 @@ pub fn LastStep(
                     "data-testid": press.id,
                     title: "{press.title}",
                     disabled: !press.can,
+                    // Both are always named: a page keeps what a new style leaves out.
                     style: format!(
                         "flex:none; padding:0 10px; font-size:12px; color:{ink}; background:transparent; {}",
-                        if press.can { "cursor:pointer;" } else { "opacity:0.4;" },
+                        if press.can { "cursor:pointer; opacity:1;" } else { "cursor:default; opacity:0.4;" },
                     ),
                     onclick: move |_| if press.can { press.on_press.call(()) },
                     "{press.name}"

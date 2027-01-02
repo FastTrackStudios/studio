@@ -411,8 +411,11 @@ async function run() {
     const [ctrl, cmd, shift] = [2, 4, 8];
     const at = await js(slots);
     const is = async (words, count) => check(`${tag}: ${words}`, (await until(`${slots} === ${count}`, 3000)) === true, `${at} -> ${await js(slots)}`);
+    const bright = (id) => js(`getComputedStyle(document.querySelector("[data-testid=${id}]")).opacity === "1"`);
+    check(`${tag}: Undo is bright, Redo isn't`, (await bright("undo")) && !(await bright("redo")));
     await key("z", ctrl);
     await is("Ctrl+Z takes the effect back", at - 1);
+    check(`${tag}: then Redo is bright`, (await bright("redo")) === true);
     await key("Z", ctrl | shift);
     await is("Shift+Ctrl+Z has it again", at);
     await key("z", cmd);
