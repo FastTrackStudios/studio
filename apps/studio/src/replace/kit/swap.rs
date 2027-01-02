@@ -7,7 +7,9 @@
 //! old drum's same mic had, at the level the new kit's own preset gives it.
 use super::{measure, *};
 use dsp_core::audio::loudness::{SILENCE_LUFS, integrated_lufs};
-use sampler_bank::{ModuleSpec, NoteRoute, PresetEngineRef, PresetSpec, RoutingRule, SamplerBank};
+use sampler_bank::levels::{KitLevels, Kits, Wire, split};
+pub(super) use sampler_bank::levels::{sound_name, with_levels};
+use sampler_bank::{NoteRoute, PresetSpec, RoutingRule, SamplerBank};
 use std::path::PathBuf;
 
 /// The strikes a loudness is measured over: a kit has several recordings of
@@ -78,94 +80,33 @@ impl Mic {
     }
 }
 
-/// A mic of a sound on its way to one output, as a gain.
-#[derive(Clone, Debug, PartialEq)]
-struct Wire {
-    port: String,
-    output: u32,
-    gain: f64,
-}
-
 /// A preset read, its files by where they are.
 #[derive(Clone)]
-pub(super) struct Read {
-    pub spec: PresetSpec,
-    /// The level each module has, by its id; and the effects it has beside it.
-    modules: BTreeMap<String, (f64, Vec<String>)>,
+pub(super) struct Read(KitLevels);
+
+impl std::ops::Deref for Read {
+    type Target = KitLevels;
+
+    fn deref(&self) -> &KitLevels {
+        &self.0
+    }
 }
 
 impl Read {
     pub fn from(path: &Path) -> Result<Self, String> {
-        let mut spec = PresetSpec::from_file(path).map_err(|e| e.to_string())?;
-        let root = path.parent().ok_or("Preset folder is missing")?;
-        for engine in &mut spec.engines {
-            engine.engine = root.join(&engine.engine).display().to_string();
-        }
-        let mut modules = BTreeMap::new();
-        for module in &mut spec.modules {
-            let file = root.join(&module.module);
-            let chain = ModuleSpec::from_file(&file).map(|read| read.fx_chain).unwrap_or_default();
-            let mut level = 1.;
-            let mut others = vec![];
-            for slot in chain.iter().filter(|slot| !slot.bypass) {
-                if slot.fx_type == "balance" {
-                    let gain = slot.overrides.iter().find(|value| value.param == "gain");
-                    level *= gain.map_or(1., |gain| f64::from(gain.value));
-                } else {
-                    others.push(slot.fx_type.clone());
-                }
-            }
-            modules.insert(module.id.clone(), (level, others));
-            module.module = file.display().to_string();
-        }
-        Ok(Self { spec, modules })
+        KitLevels::from_file(path).map(Self)
     }
 
-    /// Where each mic of engine `id` goes, all the way to the outputs, each
-    /// pair once: paths that meet add up.
-    fn paths(&self, id: &str) -> Vec<Wire> {
-        if self.spec.routing.is_empty() {
-            let port = String::new();
-            return vec![Wire { port, output: 1, gain: 1. }];
-        }
-        let mut found: Vec<Wire> = vec![];
-        for rule in &self.spec.routing {
-            let (engine, port) = split(&rule.from);
-            if engine != id {
-                continue;
-            }
-            let mut ends = vec![];
-            self.walk(rule, 1., &mut vec![], &mut ends);
-            for (output, gain) in ends {
-                match found.iter_mut().find(|path| path.port == port && path.output == output) {
-                    Some(path) => path.gain += gain,
-                    None => found.push(Wire {
-                        port: port.to_owned(),
-                        output,
-                        gain,
-                    }),
-                }
+    /// Each drum saying the kit it's of, where that's sure: its mics' levels
+    /// are read against that from then on (`mix_check.check_mix`).
+    fn saying_its_kits(mut self, path: &Path) -> Self {
+        let mut kits = Kits::default();
+        for engine in &mut self.0.spec.engines {
+            if let Some(kit) = kits.file_of(path, engine) {
+                engine.kit = kit.display().to_string();
             }
         }
-        found
-    }
-
-    fn walk(&self, rule: &RoutingRule, gain: f64, seen: &mut Vec<String>, ends: &mut Vec<(u32, f64)>) {
-        let sign = if rule.invert == Some(true) { -1. } else { 1. };
-        let gain = gain * sign * 10f64.powf(f64::from(rule.gain_db) / 20.);
-        if let Some(output) = measure::pair(&rule.to) {
-            return ends.push((output, gain));
-        }
-        let (module, _) = split(&rule.to);
-        let Some((level, _)) = self.modules.get(module) else { return };
-        if seen.iter().any(|id| id == module) {
-            return;
-        }
-        seen.push(module.to_owned());
-        for next in self.spec.routing.iter().filter(|next| split(&next.from).0 == module) {
-            self.walk(next, gain * level, seen, ends);
-        }
-        seen.pop();
+        self
     }
 
     /// The effects `id`'s mics go through in this preset.
@@ -253,23 +194,6 @@ impl Read {
     }
 }
 
-fn split(port: &str) -> (&str, &str) {
-    port.split_once('.').unwrap_or((port, ""))
-}
-
-/// The file whose levels a kit is played at: a library's "… - dry returns"
-/// gives every mic an output at full level, and the kit beside it has them.
-pub(super) fn with_levels(path: &Path) -> PathBuf {
-    let whole = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .and_then(|stem| stem.strip_suffix(" - dry returns"));
-    whole
-        .map(|name| path.with_file_name(format!("{name}.signalpreset")))
-        .filter(|file| file.is_file())
-        .unwrap_or_else(|| path.to_owned())
-}
-
 /// The sampler that plays a kit's hits.
 struct Sampler<'a> {
     owner: Owner,
@@ -296,7 +220,7 @@ fn playing<'a>(song: &'a ProjectState, group: &EditGroup, notes: &[(String, u8)]
     let mut found = vec![];
     for (owner, layer, block) in samplers(song, group) {
         let file = block.state.as_deref().map(Path::new).filter(|file| is_kit(file));
-        let Some(now) = file.and_then(|file| Read::from(file).ok()) else {
+        let Some(now) = file.and_then(|file| Some(Read::from(file).ok()?.saying_its_kits(file))) else {
             continue;
         };
         if notes.iter().any(|(_, note)| now.route(*note).is_some()) {
@@ -486,11 +410,6 @@ fn merged(
     Ok(Merged { spec, placed })
 }
 
-/// What a sound is called: its own file's name for it.
-pub(super) fn sound_name(engine: &PresetEngineRef) -> String {
-    sampler_bank::EngineSpec::from_file(Path::new(&engine.engine)).map_or_else(|_| engine.id.clone(), |read| read.name)
-}
-
 fn rule(from: String, output: u32, gain: f64) -> RoutingRule {
     let to = if output == 1 {
         "master".to_owned()
@@ -566,7 +485,8 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value, folder: &Path,
     if !is_kit(path) {
         return Err("Choose an existing .signalpreset file by its absolute path".into());
     }
-    let new = Read::from(&with_levels(path))?;
+    let path = with_levels(path);
+    let new = Read::from(&path)?.saying_its_kits(&path);
     let now = playing(song, group, &notes, whole)?;
     let notes: Vec<_> = notes.into_iter().filter(|(_, note)| now.now.route(*note).is_some()).collect();
     let mut lines = vec![];
@@ -978,6 +898,14 @@ routing (
         assert!((block.params["align_ms_36"] + 2.).abs() < 0.1, "{said}");
         assert_eq!(block.params["align_ms_38"], 1.25, "the snare is where it was");
         let now = Path::new(block.state.as_deref().unwrap());
+        let of: Vec<_> = Read::from(now)
+            .unwrap()
+            .spec
+            .engines
+            .iter()
+            .map(|drum| PathBuf::from(&drum.kit))
+            .collect();
+        assert!(of.contains(&second) && of.contains(&first), "each drum says its kit: {of:?}");
         let kit = PresetSpec::from_file(now).unwrap();
         let kick = kit.routing.iter().find(|rule| rule.to == "master").unwrap();
         assert_eq!(kick.invert, Some(true), "{said}");

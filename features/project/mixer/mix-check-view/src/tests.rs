@@ -24,6 +24,7 @@ fn report(findings: Vec<Finding>) -> Report {
         findings,
         intended: 0,
         not_checked: Vec::new(),
+        notes: vec!["Can't tell which kit".into()],
     }
 }
 

@@ -190,6 +190,12 @@ pub fn MixCheck(
     let hear = to_hear(selected).ok().filter(|_| said.listening.is_none());
     let foot = of_listening(&said, selected);
     let listed = shown.len();
+    let notes = said
+        .report
+        .as_ref()
+        .filter(|_| !intended())
+        .map(|report| report.notes.clone())
+        .unwrap_or_default();
 
     rsx! {
         Parts {}
@@ -209,6 +215,9 @@ pub fn MixCheck(
                 }
                 for finding in shown {
                     Row { key: "{finding.key}", finding: finding.clone(), wish }
+                }
+                for (n, note) in notes.into_iter().enumerate() {
+                    div { key: "note-{n}", class: "fts-w-none", "data-note": "{n}", "{note}" }
                 }
             }
             div { class: "fts-mc-foot",

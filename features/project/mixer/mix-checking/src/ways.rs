@@ -12,7 +12,7 @@ use project::ProjectState;
 use routing::{Destination, RoutingAction, Send, Tap};
 use track::TrackId;
 
-use crate::{Finding, Fix, Kind, counted, fix, levels::held_at, listed, name};
+use crate::{Finding, Fix, Kind, counted, db, fix, levels::held_at, listed, name};
 
 /// What stops a track's sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -149,6 +149,59 @@ fn not_for_the_mix(name: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether `track`, or a folder it's in, is named as something kept beside the
+/// mix: another take, an old one, a print, a reference to compare with.
+fn set_aside(project: &ProjectState, track: TrackId) -> bool {
+    const WORDS: [&str; 24] = [
+        "alt",
+        "alts",
+        "alternate",
+        "alternates",
+        "alternative",
+        "alternatives",
+        "old",
+        "unused",
+        "spare",
+        "spares",
+        "backup",
+        "backups",
+        "scratch",
+        "demo",
+        "demos",
+        "ref",
+        "refs",
+        "reference",
+        "references",
+        "print",
+        "prints",
+        "di",
+        "dupe",
+        "copy",
+    ];
+    let named = |name: &str| {
+        let name = name.to_lowercase();
+        name.split(|c: char| !c.is_alphanumeric()).any(|word| WORDS.contains(&word))
+    };
+    core::iter::successors(Some(track), |id| project.tracks.get(*id)?.parent)
+        .take(project.tracks.all().len())
+        .any(|id| project.tracks.get(id).is_some_and(|track| named(&track.name)))
+}
+
+/// Those with audio that isn't heard, in a line: they're not listed.
+pub(crate) fn aside(project: &ProjectState) -> Option<String> {
+    let audio = audio(project);
+    let unheard = audio
+        .into_keys()
+        .filter(|id| set_aside(project, *id) && marked(project, *id).is_none() && !reaches(project, *id, true));
+    let names: Vec<String> = unheard.map(|id| name(project, id)).collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "Not heard, and not listed because they're named as set aside (alt, old, print, reference…): {}",
+            listed(&names)
+        )
+    })
+}
+
 /// It, or a folder it's in, named so: the outermost.
 pub(crate) fn marked(project: &ProjectState, track: TrackId) -> Option<(TrackId, &'static str)> {
     core::iter::successors(Some(track), |id| project.tracks.get(*id)?.parent)
@@ -201,7 +254,7 @@ fn unheard(project: &ProjectState, audio: &BTreeMap<TrackId, Vec<(&Item, AudioIt
                 .any(|send| carries(project, send) && is_a_key(project, send))
         };
         let of_the_players = project.routing.ears().tracks.contains(&track);
-        if marked(project, track).is_some() || of_the_players || reaches(project, track, true) {
+        if marked(project, track).is_some() || of_the_players || set_aside(project, track) || reaches(project, track, true) {
             continue;
         }
         let (at, stop) = stopped_by(project, track);
@@ -256,6 +309,9 @@ fn unheard(project: &ProjectState, audio: &BTreeMap<TrackId, Vec<(&Item, AudioIt
                 listed(&names)
             )
         };
+        // A way out that's missing says itself what's wrong; the rest may be
+        // wanted so, and only who mixed it knows.
+        let asks = if stop == Stop::NoWayOut { "" } else { ". Is that meant?" };
         let items: usize = tracks.iter().map(|id| audio[id].len()).sum();
         let mut all = vec![at];
         all.extend(tracks.iter().copied().filter(|id| *id != at));
@@ -267,11 +323,7 @@ fn unheard(project: &ProjectState, audio: &BTreeMap<TrackId, Vec<(&Item, AudioIt
             ),
             kind: Kind::NotHeard,
             slot: None,
-            what: if !alone && tracks.len() == 1 {
-                what.replace("1 track aren't", "1 track isn't")
-            } else {
-                what
-            },
+            what: what.replace("1 track aren't", "1 track isn't") + asks,
             why: format!(
                 "{} {} on it, and none of it arrives at the master or an output.",
                 counted(items, "audio item"),
@@ -441,44 +493,55 @@ fn copies(project: &ProjectState, audio: &BTreeMap<TrackId, Vec<(&Item, AudioIte
                 .push((id, item, side));
         }
     }
-    let mut pairs: BTreeMap<(TrackId, TrackId), (usize, String)> = BTreeMap::new();
+    // Every set of tracks playing one recording together, once, however many
+    // times they do.
+    let mut sets: BTreeMap<BTreeSet<TrackId>, (usize, String)> = BTreeMap::new();
     for ((source, _), plays) in &by {
-        for (n, (a, first, side)) in plays.iter().enumerate() {
-            for (b, second, other) in &plays[n + 1..] {
-                let over = first.position < second.end() && second.position < first.end();
-                let alike = first.rate == second.rate
-                    && first.pitch == second.pitch
-                    && first.reversed == second.reversed
-                    && side == other
-                    && audio_item::inverted(&first.data) == audio_item::inverted(&second.data);
-                if a != b && over && alike {
-                    let pair = (*a.min(b), *a.max(b));
-                    let file = source.rsplit(['/', '\\']).next().unwrap_or(source).to_owned();
-                    pairs.entry(pair).or_insert((0, file)).0 += 1;
-                }
+        let mut groups: Vec<Vec<&(TrackId, &Item, ChannelMode)>> = Vec::new();
+        for one in plays {
+            let (_, item, side) = one;
+            let joins = |(_, first, other): &(TrackId, &Item, ChannelMode)| {
+                let over = first.position < item.end() && item.position < first.end();
+                let alike = first.rate == item.rate && first.pitch == item.pitch && first.reversed == item.reversed && side == other;
+                over && alike && audio_item::inverted(&first.data) == audio_item::inverted(&item.data)
+            };
+            match groups.iter_mut().find(|group| joins(group[0])) {
+                Some(group) => group.push(one),
+                None => groups.push(vec![one]),
+            }
+        }
+        for group in groups {
+            let tracks: BTreeSet<TrackId> = group.iter().map(|(track, ..)| *track).collect();
+            if tracks.len() > 1 {
+                let file = source.rsplit(['/', '\\']).next().unwrap_or(source).to_owned();
+                sets.entry(tracks).or_insert((0, file)).0 += 1;
             }
         }
     }
-    pairs
-        .into_iter()
-        .map(|((a, b), (times, file))| Finding {
-            key: format!("doubled:audio:{}:{}", a.0, b.0),
-            kind: Kind::Doubled,
-            tracks: vec![a, b],
-            slot: None,
-            what: format!(
-                "{} and {} play the same recording at the same time",
-                name(project, a),
-                name(project, b)
+    let one = |(tracks, (times, file)): (BTreeSet<TrackId>, (usize, String))| {
+        let names: Vec<String> = tracks.iter().map(|id| name(project, *id)).collect();
+        let louder = db(tracks.len() as f64);
+        Finding {
+            key: format!(
+                "doubled:audio:{}",
+                tracks.iter().map(|id| id.0.to_string()).collect::<Vec<_>>().join(":")
             ),
+            kind: Kind::Doubled,
+            slot: None,
+            what: match names.as_slice() {
+                [a, b] => format!("{a} and {b} play the same recording at the same time"),
+                all => format!("{} tracks play the same recording at the same time: {}", all.len(), listed(all)),
+            },
             why: format!(
-                "{} on both ({file}), neither with an effect on, so together it's up to 6 dB louder than one.",
+                "{} on each ({file}), none with an effect on, so together it's up to {louder:.0} dB louder than one.",
                 counted(times, "item")
             ),
             fix: None,
+            tracks: tracks.into_iter().collect(),
             intended: false,
-        })
-        .collect()
+        }
+    };
+    sets.into_iter().map(one).collect()
 }
 
 /// What an audio item plays.

@@ -700,7 +700,7 @@ for you to run or not.
 | `not_for_the_mix` | a track, or its folder, is named trigger, guide, click or cue and reaches the master |
 | `doubled` | one output of an instrument on two heard tracks, a send that adds a track again to where it already goes with no effect on the way, or one recording on two tracks at one time with no effects |
 | `cancelling` | (listening) a folder is 3 dB or more quieter than its tracks would be with nothing in common |
-| `sample_level` | a sampler's outputs arrive 6 dB or more apart, where its `.signalpreset` plays them at one level |
+| `sample_level` | a sampled drum's mic (overheads, rooms) arrives 6 dB or more away from where the kit it came from has it beside its close mic |
 | `key` | an effect listens to a key nothing feeds, or is fed one it doesn't listen to |
 | `held_by_automation` | an envelope in trim/read holds a fader 0.5 dB or a pan 5 % or more from where the control shows it, start to end |
 | `idle_effect` | one of our own effects is on and, as set, passes sound as it came: a mix of 0 %, a gain at 0 dB, a flat EQ |
@@ -713,7 +713,15 @@ for you to run or not.
 - One that's meant: `script_state_set_script_state {section: "mix_check", key:
   <the finding's key>, value: "intended"}`. It stays quiet from then on, saved
   with the song; `{intended: true}` lists those too.
-- Not found: a level a *different* kit preset would give a sample, hosted
+- A drum's kit is the one its preset says (`mix.swap_drums` writes it), else
+  the loaded preset when it's the library's own, else the one kit beside the
+  sound that has it. When that isn't sure, `notes` says "Can't tell which
+  kit" and nothing is compared. `notes` also names audio that isn't heard on
+  tracks called alt, old, print, di, reference and the like: not listed.
+- A mute, a fader down, bypassed effects and a sample's level are asked about
+  ("Is that meant?"): only a person knows. A master chain bypassed as a whole
+  is not listed.
+- Not found: hosted
   plug-ins that do nothing, a compressor that never reaches its threshold, and
   cancelling between tracks of different folders.
 - In the app it's View › Mix Check (`command_toggle_mix_check {}`): the same

@@ -22,6 +22,7 @@ pub mod document;
 pub mod document_player;
 pub mod document_rt;
 pub mod engine_spec;
+pub mod levels;
 pub mod mixer;
 pub mod module_spec;
 pub mod preset_spec;

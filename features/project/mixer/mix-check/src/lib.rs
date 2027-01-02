@@ -27,13 +27,17 @@ pub enum MixCheckQuery {
     /// `fix`: its actions, to run yourself. Found from the song alone: audio
     /// that isn't heard and what stops it (mute, fader, folder, no way out);
     /// solo left on; a track named as a trigger, guide, click or cue that
-    /// reaches the master; the same sound arriving twice; a kit's sample
-    /// outputs 6 dB or more away from the balance of its preset; effects that
+    /// reaches the master; the same sound arriving twice; a sampled
+    /// drum's mics 6 dB or more away from the balance of the kit it came from
+    /// (`notes` says "Can't tell which kit" when that isn't sure); effects that
     /// are bypassed, or on and changing nothing; keys that do nothing; and
     /// automation that holds a fader or a pan at one value other than
     /// the one it shows. With `listen`, also, in that stretch: audio its own
     /// effects let nothing of through (a gate that never opens), and tracks of
-    /// one folder that cancel each other by 3 dB or more. One that's meant is
+    /// one folder that cancel each other by 3 dB or more. Where only a person
+    /// knows whether it's meant, the finding asks. Unheard tracks named as set
+    /// aside (alt, old, print, di, reference) are in `notes`, not listed, and
+    /// a master chain bypassed as a whole isn't either. One that's meant is
     /// kept quiet with `script_state.set_script_state {section: "mix_check",
     /// key: <the finding's key>, value: "intended"}`.
     CheckMix {
