@@ -25,7 +25,7 @@ Written before the profile (2026-12-11), and what was added:
 | Notes | `Song.notes` in the song file; `points_of_interest` in the session; set entries' notes | yes: `song_notes.*` (below) |
 | The Signal app's own profiles in Signal's home (`signal-performance-store`), `PerformAction` | the app | no: not in the table |
 | **The window, live** (2026-12-12): the set open and its songs, where it is (song, section), the rig loaded or not, the profile's patches and the one playing, each song's cues (`cues.json` in Signal's home) | `signal-assembly`'s `Desktop`, on the window's thread | yes: `signal_live.*` (contract `features/signal/performance/signal-live`), served by the window's own control socket alone |
-| Plug-in lists and parameters (`plugin_query.*`) | `plugin-hosting` | in the table, not served by a headless engine |
+| Plug-in lists and parameters (`plugin_query.*`) | `plugin-hosting` | our own effects': yes (`list_effect_parameters`, `describe_effect`, `list_effect_kinds`); a hosted plug-in's, and its editor: not served by a headless engine |
 
 Signal's window (`apps/signal` → `signal-assembly`) runs no engine, but it
 serves a control socket of its own (since 2026-12-12) for its live state
@@ -83,7 +83,7 @@ claude mcp add signal -- signal mcp --start
 | Set | Holds | Offered at the start |
 |---|---|---|
 | `signal_live` | the window, live: `signal_live_get_state`, `_get_profile`, `_get_cues`, `_choose_song`, `_step_section`, `_go_to_section`, `_play_patch`, `_load_rig`, `_unload_rig`, `_play_from`, `_edit_cues`, `_set_song_cues`, `_get_macros`, `_set_macro` | yes, attached to the window (alone); no, attached to a headless Signal |
-| `signal` | `studio_use_song`; **the lens**: `signal_song`, `signal_rigs`, `signal_set_rig`, `signal_changes`, `signal_change`, `signal_clear`, `signal_check`; **notes**: `song_notes_read`, `song_notes_write`; `read_get_rigs`; the transport (`transport_play`, `_stop`, `_seek`); the set, project and chart reads; `effects_read_*`; a block's common edits (`effects_add_block`, `_remove_block`, `_move_block`, `_bypass_block`, `_set_block_wet`, `_set_block_parameter`, `_set_block_unloaded`); chain and block presets (`presets_*`); the scenes (`mix_snapshot_*`); `routing_set_send_level`; undo, redo, save | yes |
+| `signal` | `studio_use_song`; **the lens**: `signal_song`, `signal_rigs`, `signal_set_rig`, `signal_changes`, `signal_change`, `signal_clear`, `signal_check`; **notes**: `song_notes_read`, `song_notes_write`; `read_get_rigs`; the transport (`transport_play`, `_stop`, `_seek`); the set, project and chart reads; `effects_read_*`; a block's common edits (`effects_add_block`, `_remove_block`, `_move_block`, `_bypass_block`, `_set_block_wet`, `_set_block_parameter`, `_set_block_unloaded`; several settings at once by name, in the units shown: `effect_settings_set_effect_settings`, and what there is to set: `plugin_query_describe_effect`); chain and block presets (`presets_*`); the scenes (`mix_snapshot_*`); `routing_set_send_level`; undo, redo, save | yes |
 | `signal_chain` | replacing a chain (`effects_replace_chain`) or a block whole, renaming, resetting, macros, `effects_move_block_to_chain`, analysis, module and layer presets | no: `tools {sets: ["signal_chain"]}` adds it |
 | `signal_layers` | layers, modules, mix phases, layer sends and trigger | no |
 | `signal_routing` | all of `routing` | no |
@@ -317,8 +317,8 @@ left.
 - **`presets_load_*` puts nothing anywhere**: it answers the preset's chain
   (it is listed as changing). `effects_replace_chain` with the answer, its
   block ids renumbered, is how a preset gets onto a track.
-- **Missing plug-ins** can't be told from the engine: `plugin_query.*` isn't
-  served by a headless engine; check-a-rig flags every `plugin` block not
+- **Missing plug-ins** can't be told from the engine: a headless one hosts
+  none; check-a-rig flags every `plugin` block not
   marked unloaded.
 - **An algorithm that doesn't exist isn't refused**: it may be one this
   machine hasn't downloaded, so its parameters aren't checked either.

@@ -10,6 +10,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Unit};
@@ -52,6 +54,11 @@ pub const SWITCH_IDS: [&str; 12] = [
 /// and a choice's place.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let percent = |id, label, value| Parameter::new(id, label, Unit::Percent, 0.0, 1.0, value);
     let mut all = alloc::vec![
         Parameter::choice("key", "Key", &KEYS),

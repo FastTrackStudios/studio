@@ -216,7 +216,7 @@ fn kept(action: &Action) -> Option<Call> {
             let lanes = ["toggle_volume_envelope", "toggle_pan_envelope"];
             command.panel().is_none() && (lanes.contains(&name) || !shows.iter().any(|shows| name.starts_with(shows)))
         }
-        Action::Edit(_) | Action::Arrange(_) => true,
+        Action::Edit(_) | Action::Arrange(_) | Action::EffectSettings(_) => true,
         other => other.is_document_edit(),
     };
     if !keeps {

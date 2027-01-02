@@ -11,16 +11,19 @@ use crate::param::{ParamSpec, Unit};
 use crate::{BlockProcessor, BuildError, ModSourceSpec};
 
 pub const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("threshold", "Threshold", Unit::Db, -60.0, 0.0, -18.0),
-    ParamSpec::new("ratio", "Ratio", Unit::Plain(1), 1.0, 20.0, 4.0),
-    ParamSpec::new("attack", "Attack", Unit::Ms, 0.1, 200.0, 10.0),
-    ParamSpec::new("release", "Release", Unit::Ms, 5.0, 2000.0, 100.0),
-    ParamSpec::new("makeup", "Makeup", Unit::Db, 0.0, 24.0, 0.0),
-    ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0),
+    ParamSpec::new("threshold", "Threshold", Unit::Db, -60.0, 0.0, -18.0).about("Level above which it turns the sound down."),
+    ParamSpec::new("ratio", "Ratio", Unit::Plain(1), 1.0, 20.0, 4.0).about("How hard it turns down what is over the threshold: 4 is 4:1."),
+    ParamSpec::new("attack", "Attack", Unit::Ms, 0.1, 200.0, 10.0)
+        .about("How fast it turns down. Short catches the hit, long lets it through."),
+    ParamSpec::new("release", "Release", Unit::Ms, 5.0, 2000.0, 100.0).about("How fast it lets go again."),
+    ParamSpec::new("makeup", "Makeup", Unit::Db, 0.0, 24.0, 0.0).about("Level added after the compression."),
+    ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0).about("How much compressed sound against the untouched one."),
     // The detector only: below this the compressor doesn't listen. 20 is off.
-    ParamSpec::new("sc_hpf", "Sidechain HPF", Unit::Hz, 20.0, 500.0, 20.0),
+    ParamSpec::new("sc_hpf", "Sidechain HPF", Unit::Hz, 20.0, 500.0, 20.0)
+        .about("Takes the low end out of what it listens to, not out of the sound. 20 Hz is off."),
     // The audio this late, the detector on time.
-    ParamSpec::new("lookahead", "Lookahead", Unit::Ms, 0.0, MAX_LOOKAHEAD_MS as f32, 0.0),
+    ParamSpec::new("lookahead", "Lookahead", Unit::Ms, 0.0, MAX_LOOKAHEAD_MS as f32, 0.0)
+        .about("How far ahead it hears, to catch a hit before it sounds. Delays the sound by that much."),
 ];
 
 /// The most lookahead, reserved when the block is built.

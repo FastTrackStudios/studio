@@ -391,17 +391,17 @@ impl Engine {
         chain
     }
 
-    /// FX_LIST, FX_PARAMS and FX_RELOAD (`plugin_host::PluginQuery`), or
-    /// `None` with no host running.
+    /// FX_LIST, FX_PARAMS and FX_RELOAD (`plugin_host::PluginQuery`), and what
+    /// our own effects can be set to ([`super::settings`]); `None` when it
+    /// takes a host and none is running.
     pub(crate) fn plugin_query(
         &self,
         query: &plugin_host::PluginQuery,
         by: session::Author,
     ) -> Option<Result<serde_json::Value, actions::Refusal>> {
         use plugin_host::{EffectListing, ParameterListing, PluginError, PluginQuery, keeps};
-        let (host, reloading, instances) = {
+        let (hosting, instances) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let hosting = mix.hosting.as_ref()?;
             let instances: BTreeMap<u64, InstanceId> = mix
                 .effects
                 .iter()
@@ -410,8 +410,9 @@ impl Engine {
                     Effect::Chain(_) => None,
                 })
                 .collect();
-            (Arc::clone(&hosting.host), hosting.reloading.clone(), instances)
+            (mix.hosting.clone(), instances)
         };
+        let host = hosting.as_ref().map(|hosting| Arc::clone(&hosting.host));
         let built_ins = self.built_ins();
         let json = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
         let state = self.project.state();
@@ -430,15 +431,15 @@ impl Engine {
                     .filter_map(|(place, (chain, layer, block))| {
                         let id = block.id.parse::<u64>().ok()?;
                         let instance = instances.get(&id).copied();
-                        let described = host.find(block.kind.processor());
+                        let described = host.as_ref().and_then(|host| host.find(block.kind.processor()));
                         let name = match (block.name.is_empty(), described) {
                             (false, _) => block.name.clone(),
                             (true, Some(described)) => described.name,
                             (true, None) => block.kind.processor().to_string(),
                         };
-                        let parameters = match instance {
-                            Some(instance) => host.parameters(instance).map_or(block.params.len(), |listed| listed.len()),
-                            None => effects::parameters_of(block, &built_ins).map_or(block.params.len(), |listed| listed.len()),
+                        let parameters = match instance.zip(host.as_ref()) {
+                            Some((instance, host)) => host.parameters(instance).map_or(block.params.len(), |listed| listed.len()),
+                            None => effects::settings_of(block, &built_ins).map_or(block.params.len(), |listed| listed.len()),
                         };
                         Some(EffectListing {
                             slot: id,
@@ -452,70 +453,43 @@ impl Engine {
                     .collect();
                 Ok(json(serde_json::to_value(listed)))
             }
-            PluginQuery::ListEffectParameters { slot, filter, choices } => {
-                let numbered = |block: &signal::Block| -> Vec<(u32, f64)> {
-                    block
-                        .params
-                        .iter()
-                        .filter_map(|(key, value)| Some((project_graph::effects::numbered(key)?, *value)))
-                        .collect()
-                };
-                match (state.effects.block(*slot), instances.get(slot)) {
-                    (None, _) => Err(refused(PluginError::NoSuchPlugin {
+            PluginQuery::ListEffectKinds => Ok(json(serde_json::to_value(super::settings::kinds(&built_ins)))),
+            PluginQuery::DescribeEffect { effect, filter } => super::settings::described(&built_ins, effect, filter.as_deref())
+                .map(|described| json(serde_json::to_value(described)))
+                .map_err(refused),
+            PluginQuery::ListEffectParameters {
+                slot,
+                filter,
+                choices,
+                changed,
+            } => {
+                let listed = match (state.effects.block(*slot), instances.get(slot).zip(host.as_ref())) {
+                    (None, _) => Err(PluginError::NoSuchPlugin {
                         id: format!("slot {slot}"),
-                    })),
-                    // A hosted plug-in: its own parameters, values and text.
-                    (Some(_), Some(instance)) => host.parameters(*instance).map_err(refused).and_then(|parameters| {
-                        let listed = parameters
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
-                            .map(|(index, parameter)| {
-                                let value = host.value(*instance, parameter.id.clone())?;
-                                let text = host.value_text(*instance, parameter.id.clone(), value)?;
-                                Ok(ParameterListing::of(index as u32, parameter, value, text, *choices))
-                            });
-                        listed
-                            .collect::<Result<Vec<_>, PluginError>>()
-                            .map_err(refused)
-                            .map(|listed| json(serde_json::to_value(listed)))
                     }),
-                    // A built-in effect: its contract's parameters, by name, each
-                    // holding the slot's value (or the contract's default).
-                    (Some((_, _, block)), None) if effects::parameters_of(block, &built_ins).is_some() => {
-                        let contract = effects::parameters_of(block, &built_ins).unwrap_or_default();
-                        let listed: Vec<ParameterListing> = contract
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
-                            .map(|(index, parameter)| {
-                                let value = parameter.normalize(block.held(&contract, index).unwrap_or(parameter.default));
-                                let text = parameter.text(parameter.plain(value));
-                                ParameterListing::of(index as u32, parameter, value, text, *choices)
-                            })
-                            .collect();
-                        Ok(json(serde_json::to_value(listed)))
-                    }
-                    // A signal chain: the values its slot holds, by number.
-                    (Some((_, _, block)), None) => {
-                        let listed: Vec<ParameterListing> = numbered(block)
-                            .into_iter()
-                            .map(|(index, value)| ParameterListing {
-                                index,
-                                id: parameters::ParameterId::Number(index),
-                                name: format!("Parameter {index}"),
-                                value: format!("{value:.3}"),
-                                normalized: parameters::Normalized::new(value),
-                                choices: Vec::new(),
-                            })
-                            .filter(|listed| keeps(filter.as_deref(), &listed.name))
-                            .collect();
-                        Ok(json(serde_json::to_value(listed)))
-                    }
-                }
+                    // A hosted plug-in: its own parameters, values and text.
+                    (Some(_), Some((instance, host))) => host.parameters(*instance).and_then(|parameters| {
+                        let listed = parameters.iter().enumerate().map(|(index, parameter)| {
+                            let value = host.value(*instance, parameter.id.clone())?;
+                            let text = host.value_text(*instance, parameter.id.clone(), value)?;
+                            Ok(ParameterListing::of(index as u32, parameter, value, text, *choices))
+                        });
+                        listed.collect()
+                    }),
+                    (Some((_, _, block)), None) => Ok(super::settings::listed(block, &built_ins, *choices)),
+                };
+                listed.map_err(refused).map(|mut listed| {
+                    let named = |one: &ParameterListing| {
+                        keeps(filter.as_deref(), &one.name)
+                            || matches!(&one.id, parameters::ParameterId::Name(id) if keeps(filter.as_deref(), id))
+                    };
+                    listed.retain(|one| named(one) && (!changed || one.changed()));
+                    json(serde_json::to_value(listed))
+                })
             }
             // A hosted plug-in's editor window, opened or closed by its slot.
             PluginQuery::OpenEditor { slot } | PluginQuery::CloseEditor { slot } => {
+                let host = host?;
                 let open = matches!(query, PluginQuery::OpenEditor { .. });
                 let done = match instances.get(slot) {
                     None => Err(PluginError::NoSuchPlugin {
@@ -553,7 +527,7 @@ impl Engine {
                 }
                 done.map_err(refused)
             }
-            PluginQuery::ReloadPlugin { path } => match reloading {
+            PluginQuery::ReloadPlugin { path } => match hosting?.reloading.clone() {
                 Some(reloading) => reloading
                     .reload(path.clone())
                     .map(|report| json(serde_json::to_value(report)))

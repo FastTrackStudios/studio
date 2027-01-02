@@ -16,6 +16,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Unit};
@@ -49,6 +51,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     alloc::vec![
         Parameter::new(id::INPUT, "Input Gain", Unit::Decibels, MIN_TRIM_DB, MAX_TRIM_DB, 0.0),
         Parameter::new(id::OUTPUT, "Output Gain", Unit::Decibels, MIN_TRIM_DB, MAX_TRIM_DB, 0.0),

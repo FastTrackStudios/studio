@@ -2193,7 +2193,7 @@ impl Screen {
         // An edit the engine works out (from a key, a menu): off this
         // thread, then this window's own step. A refusal is said when it's
         // known.
-        if (matches!(&action, Action::Edit(_) | Action::Arrange(_)) || self.bulk_edit(&action))
+        if (matches!(&action, Action::Edit(_) | Action::Arrange(_) | Action::EffectSettings(_)) || self.bulk_edit(&action))
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
