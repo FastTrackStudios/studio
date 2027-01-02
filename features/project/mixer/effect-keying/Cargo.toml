@@ -1,0 +1,25 @@
+[package]
+name = "effect-keying"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keying an effect, or one band of it, from another track as one step, and where a key does nothing and why"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+routing.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+# Why a key isn't made.
+effect-settings.workspace = true
+# Whether what hears a key can do anything with it: the effects' own settings.
+comp.workspace = true
+eq.workspace = true
+saturation.workspace = true
+parameters.workspace = true
+plugin-host.workspace = true

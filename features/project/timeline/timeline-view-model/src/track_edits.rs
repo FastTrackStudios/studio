@@ -94,7 +94,7 @@ fn build(
             for id in roots.into_iter().rev() {
                 if all.iter().any(|c| c.parent == Some(id)) && song.items.on(id).next().is_none() {
                     out.extend(mixer_view_model::output::buses_gone(song, &[id]));
-                    out.extend(mixer_view_model::sources_gone(song, &[id]));
+                    out.extend(effect_keying::sources_gone(song, &[id]));
                     out.push(T::RemoveTrack { id }.into());
                 }
             }

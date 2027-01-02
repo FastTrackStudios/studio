@@ -48,8 +48,6 @@ pub mod input;
 pub mod inserts;
 mod keying;
 pub use keying::key_title;
-pub mod spill;
-pub use keying::{loaded, sources_gone};
 pub mod learn;
 pub mod list;
 pub mod loudness;
@@ -64,6 +62,7 @@ pub mod rack;
 pub mod rides;
 pub mod row_tools;
 pub mod sends;
+pub mod spill;
 pub mod staging;
 pub mod tip;
 pub mod transfer;
@@ -616,12 +615,16 @@ pub struct FxRow {
     /// The name shown on it.
     pub name: String,
     pub enabled: bool,
+    /// Why its key does nothing ([`effect_keying::faults`]): it listens to
+    /// one nothing feeds, or is fed one it doesn't listen to.
+    pub key_problem: Option<String>,
 }
 
 /// The effects on `chain`: every block of its signal chain, layer by
 /// layer, in order, but those ours took the place of ([`originals`]).
 pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow> {
     let kept = originals::keeps(project, chain);
+    let faults = effect_keying::faults(project, chain);
     let Some(chain) = project.effects.chain(chain) else {
         return Vec::new();
     };
@@ -632,10 +635,12 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
         .filter(|block| !kept.contains(&block.id))
         .map(|block| {
             let plugin_name = block.kind.processor().to_string();
+            // A project's block ids are numbers (effect-chains' rule).
+            let slot = effect_chains::BlockId(block.id.parse().unwrap_or_default());
             FxRow {
                 guid: block.id.clone(),
-                // A project's block ids are numbers (effect-chains' rule).
-                slot: effect_chains::BlockId(block.id.parse().unwrap_or_default()),
+                slot,
+                key_problem: faults.iter().find(|fault| fault.slot == slot.0).map(ToString::to_string),
                 name: inserts::block_name(block),
                 plugin_name,
                 enabled: !chain.bypass && !block.bypass,

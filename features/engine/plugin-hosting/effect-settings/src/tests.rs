@@ -89,7 +89,9 @@ fn what_it_doesnt_take_is_refused_and_says_what_it_does() {
 fn the_action_reads_as_json() {
     let json = r#"{"action":"set_effect_settings","slot":12,"settings":{"on_1":true,"q_1":0.7,"type_1":"low shelf"}}"#;
     let action: EffectSettingsAction = serde_json::from_str(json).unwrap();
-    let EffectSettingsAction::SetEffectSettings { slot, settings } = &action;
+    let EffectSettingsAction::SetEffectSettings { slot, settings } = &action else {
+        panic!("{action:?}");
+    };
     assert_eq!(*slot, 12);
     assert_eq!(settings["on_1"], Setting::Switch(true));
     assert_eq!(settings["q_1"], Setting::Number(0.7));

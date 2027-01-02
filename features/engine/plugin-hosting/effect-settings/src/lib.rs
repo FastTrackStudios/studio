@@ -54,6 +54,32 @@ pub enum EffectSettingsAction {
         slot: u64,
         settings: BTreeMap<String, Setting>,
     },
+    /// Key an effect from another track, as one undo step: what its insert's
+    /// "Key from" does. A send from that track, before its fader and never
+    /// heard itself, onto channels of this one nothing else uses; the key set
+    /// to those; and the effect told to listen to it. For a gate, a
+    /// compressor, a de-esser, an EQ, a saturator or a hosted plug-in with a
+    /// sidechain, on a track. One source at a time: another track takes the
+    /// first's place. Answers with the send and its channels, what listens,
+    /// and `problem` where the key would still do nothing and why.
+    KeyFrom {
+        /// The effect (its block's id, `slot` in `plugin_query.list_effects`).
+        slot: u64,
+        /// The track whose sound keys it.
+        from: u64,
+        /// Only this band listens, from 1: of an EQ (1 to 24, a band with a
+        /// `dynrange_#` so it can move) or of a compressor split in bands.
+        #[serde(default)]
+        band: Option<u32>,
+    },
+    /// Let an effect listen to itself again, as one undo step: its key off,
+    /// and the send that fed it taken off when nothing else hears it. With
+    /// `band` only that band, the key kept while another band listens.
+    ReleaseKey {
+        slot: u64,
+        #[serde(default)]
+        band: Option<u32>,
+    },
 }
 
 /// Why a setting isn't taken. The song is as it was.
@@ -90,6 +116,33 @@ pub enum SettingRefused {
     },
     #[error("{setting} can't be {asked}: it takes {takes}")]
     Unreadable { setting: String, asked: String, takes: String },
+    #[error("{effect} takes no key: a gate, comp, de-esser, eq or saturation does, or a hosted plug-in with a sidechain")]
+    TakesNoKey { effect: String },
+    #[error("{effect} isn't on a track's chain, and only a track can be sent a key")]
+    NotOnATrack { effect: String },
+    #[error("no track {track} to key it from")]
+    NoSuchTrack { track: u64 },
+    #[error("{effect} has {}", bands_it_has(*bands, *band))]
+    NoSuchBand { effect: String, band: u32, bands: u32 },
+    #[error(
+        "{effect} has one key for all its bands, and band {} listens to it from track {}: key the whole effect to change it for all, or release it first",
+        numbers(bands),
+        numbers(from)
+    )]
+    KeyedElsewhere { effect: String, bands: Vec<u32>, from: Vec<u64> },
+    #[error("no channels are left on the track to send a key to")]
+    NoChannelsLeft,
+}
+
+fn numbers<N: ToString>(all: &[N]) -> String {
+    all.iter().map(N::to_string).collect::<Vec<_>>().join(", ")
+}
+
+fn bands_it_has(bands: u32, asked: u32) -> String {
+    match bands {
+        0 => "no bands of its own to key: leave `band` out".to_string(),
+        _ => format!("bands 1 to {bands}, not {asked}"),
+    }
 }
 
 fn near(nearest: &[String]) -> String {
