@@ -489,7 +489,9 @@ mod tests {
             window.mark_dirty(ScopeId::APP);
             window.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
             let html = dioxus_ssr::render(&window);
-            assert!(html.contains("<div"), "{kind}'s window is empty: {html}");
+            // A panic in a component is caught: its words are drawn instead.
+            let title = crate::own_windows::title(kind);
+            assert!(html.contains(&title), "{kind}'s window isn't {title}: {html:.2000}");
         }
     }
 

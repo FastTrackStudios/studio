@@ -170,9 +170,16 @@ fn read_by_a_client(children: Vec<blitz_dom::AccessibleChild>) -> Vec<String> {
     let mut document = blitz_dom::BaseDocument::new(blitz_dom::DocumentConfig::default());
     let root = document.root_node().id;
     let mut edit = document.mutate();
-    let canvas = edit.create_element(blitz_dom::qual_name!("div"), Vec::new());
-    edit.append_children(root, &[canvas]);
+    let shown = || blitz_dom::Attribute {
+        name: blitz_dom::qual_name!("style"),
+        value: "display:block".into(),
+    };
+    let html = edit.create_element(blitz_dom::qual_name!("html"), vec![shown()]);
+    let canvas = edit.create_element(blitz_dom::qual_name!("div"), vec![shown()]);
+    edit.append_children(html, &[canvas]);
+    edit.append_children(root, &[html]);
     drop(edit);
+    document.resolve(0.0);
     document.set_custom_widget(canvas, Box::new(Draws(children)));
     let tree = accesskit_consumer::Tree::new(document.build_accessibility_tree(), true);
     let mut labels = Vec::new();
