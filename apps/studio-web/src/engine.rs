@@ -152,6 +152,33 @@ pub enum Media {
     Plain(String),
 }
 
+/// What a page has edited and not put in the store yet, if it has any: a
+/// thumb's page waits for the edits to rest. Put there before a song is read
+/// for the engine, which would play it without them.
+#[derive(Clone, Default)]
+pub struct Rests(Rc<RefCell<Option<Rc<dyn Fn()>>>>);
+
+#[cfg_attr(not(feature = "session-pages"), allow(dead_code, reason = "only a page that edits has any"))]
+impl Rests {
+    /// From now on `save` puts them there.
+    pub fn held_by(&self, save: Rc<dyn Fn()>) {
+        *self.0.borrow_mut() = Some(save);
+    }
+
+    /// The page of `save` is gone; another's stays.
+    pub fn let_go(&self, save: &Rc<dyn Fn()>) {
+        self.0.borrow_mut().take_if(|held| Rc::ptr_eq(held, save));
+    }
+
+    fn save(&self) {
+        // Let go of first: a save reads the page again.
+        let save = self.0.borrow().clone();
+        if let Some(save) = save {
+            save();
+        }
+    }
+}
+
 /// The engine as it opens: nothing yet, opening, open.
 #[derive(Default)]
 struct Engine {
@@ -187,6 +214,10 @@ struct Engine {
     draining: bool,
     /// Edits made on every session loaded: the page's inputs (Signal's track).
     inputs: Vec<ProjectAction>,
+    /// The page's edits still to come to the store.
+    rests: Rests,
+    /// How many edits were made: one made while a song loads isn't in it.
+    edits: u64,
     /// Let go: nothing more is done.
     closed: bool,
     /// What of the song loaded it can't play, in words.
@@ -344,6 +375,19 @@ impl Engine {
     }
 }
 
+/// What a song is heard through: what the engine with it says (`heard`; none
+/// has it yet), and `asked` only for what it still waits for.
+#[cfg(feature = "session-pages")]
+fn through(asked: bool, heard: Option<&str>) -> session_touch::Through {
+    use session_touch::Through;
+    match (heard, asked) {
+        (Some("mastered"), _) => Through::Mastering,
+        (Some("nothing"), true) => Through::Nothing,
+        (_, true) => Through::Waits,
+        (_, false) => Through::Mix,
+    }
+}
+
 /// The engine, as the set's player.
 #[derive(Clone)]
 pub struct EnginePlayer {
@@ -367,16 +411,22 @@ impl EnginePlayer {
         }
     }
 
+    /// What `rests` holds is in the store before a song is read from it.
+    pub fn saves_first(&self, rests: Rests) {
+        self.engine.borrow_mut().rests = rests;
+    }
+
     /// Where project edits go on the engine's copy (the views' edits).
     pub fn forward(&self) -> Rc<dyn Fn(&ProjectAction)> {
         let engine = self.engine.clone();
         Rc::new(move |action: &ProjectAction| {
+            engine.borrow_mut().edits += 1;
             #[cfg(target_arch = "wasm32")]
             if let Some(js) = engine.borrow().js.clone() {
                 web::act(&js, action);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            let _ = (&engine, action);
+            let _ = action;
         })
     }
 
@@ -393,12 +443,21 @@ impl EnginePlayer {
         }
     }
 
-    /// Whether `song` is heard so, and how much louder the section makes it,
-    /// dB (to a tenth), while it is.
+    /// What `song` is heard through, as the engine last said it and never as
+    /// it was asked, and how much louder the section makes it, dB (to a
+    /// tenth), while it's asked for.
     #[cfg(feature = "session-pages")]
-    pub fn mastering(&self, song: &SongOf) -> (bool, Option<f64>) {
+    pub fn mastering(&self, song: &SongOf) -> (session_touch::Through, Option<f64>) {
         let engine = self.engine.borrow();
         let on = engine.mastering.as_ref() == Some(song);
+        #[cfg(target_arch = "wasm32")]
+        let heard = engine
+            .js
+            .as_ref()
+            .filter(|_| engine.loaded.as_ref() == Some(song))
+            .and_then(web::heard_through);
+        #[cfg(not(target_arch = "wasm32"))]
+        let heard = None::<String>;
         #[cfg(target_arch = "wasm32")]
         let louder = engine
             .js
@@ -407,7 +466,7 @@ impl EnginePlayer {
             .and_then(web::mastering_louder_db);
         #[cfg(not(target_arch = "wasm32"))]
         let louder = None::<f64>;
-        (on, louder.map(|db| (db * 10.0).round() / 10.0))
+        (through(on, heard.as_deref()), louder.map(|db| (db * 10.0).round() / 10.0))
     }
 
     /// Each strip's meter as the engine last said it; none before it's open.
@@ -431,11 +490,38 @@ impl EnginePlayer {
     /// named by its id ([`media_id`]). `None`: it isn't here yet.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's engine loads it"))]
     fn project_json(&self, song: &SongOf) -> Option<String> {
+        let rests = self.engine.borrow().rests.clone();
+        rests.save();
         let plain = matches!(self.media, Media::Plain(_));
         let (heard, folder) = heard_of(&self.library.store, song, self.hears)?;
         let mut project = serde_json::to_value(&heard).ok()?;
         rename_media(&mut project, &|source| media_id(&folder, source, plain));
         serde_json::to_string(&project).ok()
+    }
+
+    /// What the engine would load of `song` now.
+    #[cfg(test)]
+    pub fn reads(&self, song: &SongOf) -> Option<String> {
+        self.project_json(song)
+    }
+
+    /// The session of `song` given to `load` as it's edited now, and again
+    /// when it was edited meanwhile: an edit made then reaches no engine.
+    /// `None`: it isn't here yet.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's engine loads it"))]
+    async fn loads(&self, song: &SongOf, load: impl AsyncFn(String) -> Result<(), String>) -> Option<Result<(), String>> {
+        loop {
+            let edits = self.engine.borrow().edits;
+            let project = self.project_json(song)?;
+            let took = load(project).await;
+            let is_behind = {
+                let engine = self.engine.borrow();
+                engine.edits != edits && !engine.closed
+            };
+            if took.is_err() || !is_behind || self.clock.position().song.as_ref() != Some(song) {
+                return Some(took);
+            }
+        }
     }
 
     /// Where the song stands while its session is on its way: it starts from
@@ -942,11 +1028,8 @@ mod web {
         if player.engine.borrow().loaded.as_ref() != Some(&song) {
             // The song before is over, however long this one takes to come.
             let _ = ask(js, "stop", &[]).await;
-            let Some(project) = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok()) else {
-                return;
-            };
             let heard_as = player.said_of(&song);
-            if load(js, project).await.is_err() {
+            if !matches!(player.loads(&song, async |project| load(js, &project).await).await, Some(Ok(()))) {
                 return;
             }
             let mut engine = player.engine.borrow_mut();
@@ -976,7 +1059,8 @@ mod web {
     }
 
     /// `project` loaded, or why not: a refusal is an answer, not a throw.
-    async fn load(js: &JsValue, project: JsValue) -> Result<(), String> {
+    async fn load(js: &JsValue, project: &str) -> Result<(), String> {
+        let project = js_sys::JSON::parse(project).map_err(words)?;
         let refused = ask(js, "load", &[project]).await?;
         match refused.is_null() || refused.is_undefined() {
             true => Ok(()),
@@ -1014,15 +1098,28 @@ mod web {
     pub async fn mastering(js: JsValue, on: bool) {
         let command = Object::new();
         set(&command, "mastering", &on.into());
-        if let Err(why) = ask(&js, "command", &[command.into()]).await {
-            web_sys::console::warn_1(&format!("mastering: {why}").into());
-        }
+        // The engine's reports say what is heard; this, why it isn't.
+        let why = match ask(&js, "command", &[command.into()]).await {
+            Ok(refused) if refused.is_object() => js_sys::JSON::stringify(&refused).map_or_else(words, String::from),
+            Ok(_) => return,
+            Err(why) => why,
+        };
+        web_sys::console::warn_1(&format!("mastering: {why}").into());
     }
 
-    /// As the engine's last report says it.
-    pub fn mastering_louder_db(js: &JsValue) -> Option<f64> {
+    /// `key` of the engine's last report.
+    fn reported(js: &JsValue, key: &str) -> Option<JsValue> {
         let report = Reflect::get(js, &"report".into()).ok().filter(JsValue::is_object)?;
-        Reflect::get(&report, &"mastering_louder_db".into()).ok()?.as_f64()
+        Reflect::get(&report, &key.into()).ok()
+    }
+
+    pub fn mastering_louder_db(js: &JsValue) -> Option<f64> {
+        reported(js, "mastering_louder_db")?.as_f64()
+    }
+
+    /// What the song goes out through (`studio_web_engine::Heard`).
+    pub fn heard_through(js: &JsValue) -> Option<String> {
+        reported(js, "mastering")?.as_string()
     }
 
     /// What was asked while it opened or loaded, done in order, the session
@@ -1069,8 +1166,8 @@ mod web {
         if player.engine.borrow_mut().loaded.take().is_some() {
             let _ = ask(js, "stop", &[]).await;
         }
-        let project = player.project_json(song).and_then(|json| js_sys::JSON::parse(&json).ok());
-        let Some(project) = project else {
+        let heard_as = player.said_of(song);
+        let Some(took) = player.loads(song, async |project| load(js, &project).await).await else {
             let missing = player.engine.borrow_mut().missing(song, now_ms());
             if missing.fetch {
                 fetch(player, song);
@@ -1081,9 +1178,7 @@ mod web {
             }
             return false;
         };
-        let heard_as = player.said_of(song);
         let silent = heard_of(&player.library.store, song, player.hears).and_then(|(project, _)| silent_kits(&project));
-        let took = load(js, project).await;
         let went_on = player.engine.borrow().goes_on(Some(song));
         // Where it's played from: before it's no longer waited for.
         let wanted = player.clock.position();
@@ -1242,6 +1337,55 @@ mod tests {
             Rc::new(|_| {}),
         ))
         .unwrap()
+    }
+
+    #[cfg(feature = "session-pages")]
+    #[test]
+    fn a_song_is_shown_mastered_only_once_the_engine_says_it_is() {
+        use session_touch::Through;
+        assert_eq!(through(true, None), Through::Waits, "asked, and no engine has the song");
+        assert_eq!(through(true, Some("mix")), Through::Waits, "the engine hasn't heard of it yet");
+        assert_eq!(through(true, Some("waits")), Through::Waits);
+        assert_eq!(through(true, Some("nothing")), Through::Nothing, "said, not shown as on");
+        assert_eq!(through(true, Some("mastered")), Through::Mastering);
+        assert_eq!(
+            through(false, Some("mastered")),
+            Through::Mastering,
+            "switched off, until it is off"
+        );
+        assert_eq!(through(false, Some("mix")), Through::Mix);
+        assert_eq!(through(false, None), Through::Mix);
+    }
+
+    #[test]
+    fn an_edit_made_while_the_song_loads_has_it_loaded_again() {
+        let library = made_up();
+        let id = crate::library::setlist_named(&library.store, crate::fixture::MADE_UP_SET).unwrap();
+        let order = crate::library::running_order(&library.store, &id).unwrap();
+        pollster::block_on(crate::library::fetch_sessions(&library, &order));
+        let on = SongOf { setlist: id.0, song: 0 };
+        let player = EnginePlayer::new(library, Media::Plain(String::new()), None, Hears::Tracks);
+        player
+            .act(&ShowAction::Cue {
+                song: on.clone(),
+                seconds: 0.0,
+            })
+            .unwrap();
+        let loads = std::cell::Cell::new(0);
+        let edit = player.forward();
+        let took = pollster::block_on(player.loads(&on, async |_| {
+            loads.set(loads.get() + 1);
+            if loads.get() == 1 {
+                edit(&ProjectAction::History(project::HistoryAction::Undo));
+            }
+            Ok(())
+        }));
+        assert_eq!((took, loads.get()), (Some(Ok(())), 2), "once more, and then it has it");
+        let took = pollster::block_on(player.loads(&on, async |_| {
+            edit(&ProjectAction::History(project::HistoryAction::Undo));
+            Err("refused".to_owned())
+        }));
+        assert_eq!(took, Some(Err("refused".to_owned())), "a refusal is not asked again");
     }
 
     #[test]

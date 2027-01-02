@@ -5,7 +5,7 @@ use audio::Audio;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
-use crate::mastering::MasteringMatch;
+use crate::mastering::{Controller, MasteringMatch};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 480;
@@ -18,6 +18,11 @@ const FORMAT: Format = Format {
 /// A 1 kHz sine at what `mix` and `mastered` say of each block (a hundredth
 /// of a second), heard mastered from block `on`: each block's peak.
 fn played(blocks: u32, on: u32, mix: impl Fn(u32) -> f32, mastered: impl Fn(u32) -> f32) -> (Vec<f32>, Option<f64>) {
+    let (peaks, control) = heard(blocks, on, mix, mastered);
+    (peaks, control.louder_db())
+}
+
+fn heard(blocks: u32, on: u32, mix: impl Fn(u32) -> f32, mastered: impl Fn(u32) -> f32) -> (Vec<f32>, Controller) {
     let (control, mut node) = MasteringMatch::new(RATE);
     let mut rig = Rig::new(&node, &FORMAT);
     let mut block = Block::new(0, FRAMES, RATE);
@@ -38,7 +43,15 @@ fn played(blocks: u32, on: u32, mix: impl Fn(u32) -> f32, mastered: impl Fn(u32)
         peaks.push(out.fold(0.0f32, |most, sample| most.max(sample.abs())));
         block = block.next();
     }
-    (peaks, control.louder_db())
+    (peaks, control)
+}
+
+#[test]
+fn it_is_said_to_be_heard_only_once_it_is() {
+    let after = |blocks, on| heard(blocks, on, |_| 0.1, |_| 0.4).1.is_heard();
+    assert!(!after(40, 0), "asked for, and its level not known yet");
+    assert!(after(100, 0));
+    assert!(!after(100, 200), "never asked for");
 }
 
 #[test]

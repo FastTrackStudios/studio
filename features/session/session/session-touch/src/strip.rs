@@ -394,8 +394,8 @@ pub(crate) fn AllEffects(of: StripId, on: bool) -> Element {
 
 /// On, or off: as wide as a thumb.
 #[component]
-pub(crate) fn Switch(on: bool, name: String, on_press: EventHandler<()>) -> Element {
+pub(crate) fn Switch(on: bool, #[props(default)] waits: bool, name: String, on_press: EventHandler<()>) -> Element {
     rsx! {
-        button { class: "st-switch", role: "switch", "data-touch-switch": "{name}", aria_label: "{name}", aria_checked: "{on}", onclick: move |_| on_press.call(()), i {} }
+        button { class: "st-switch", role: "switch", "data-touch-switch": "{name}", aria_label: "{name}", aria_checked: if waits { "mixed" } else if on { "true" } else { "false" }, onclick: move |_| on_press.call(()), i {} }
     }
 }

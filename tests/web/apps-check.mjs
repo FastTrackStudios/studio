@@ -456,7 +456,8 @@ async function run() {
     check(`${tag}: a song that plays here starts as its mix`, (await until(`${section} === "false"`, 5000)) === true, String(await js(section)));
     const hear = `[...document.querySelectorAll("[data-touch-switch]")].find((e) => e.dataset.touchSwitch.replace(/\\s/g, " ") === "Hear mastering")`;
     await js(`${hear}?.click()`);
-    check(`${tag}: and is heard with the section`, (await until(`${section} === "true"`, 5000)) === true, String(await js(section)));
+    // Nothing has sounded: it's said to wait, not to be on.
+    check(`${tag}: the section is waited for until the song sounds`, (await until(`${section} === "waits"`, 5000)) === true, String(await js(section)));
     // How much it changes the loudness is measured by the engine as it plays.
     // Pressed as by a person: a browser opens no sound otherwise.
     const play = label === "desktop" ? "[data-title-button=play]" : "[data-touch=play]";
@@ -471,6 +472,7 @@ async function run() {
       for (let sections = 0; sections < 4; sections++) await press(back);
     }
     check(`${tag}: its loudness is measured as it plays`, (await js(`/ dB |As loud as/.test(${words})`)) === true, `${await js(words)}, engine ${await js(`document.documentElement.dataset.engine`)}`);
+    check(`${tag}: and only then is the switch on`, (await js(section)) === "true", String(await js(section)));
     await shot(`${app.name}-${label}-mastering`);
     await js(`${hear}?.click()`);
     check(`${tag}: and without it again`, (await until(`${section} === "false"`, 5000)) === true);

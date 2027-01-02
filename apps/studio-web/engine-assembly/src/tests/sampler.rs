@@ -2,7 +2,7 @@
 
 use super::null::{desktop_with, web_with};
 use super::tones::{KEY, TRACK, packed, tones, track_on};
-use crate::{Command, WebEngine};
+use crate::{Command, Heard, WebEngine};
 use mixer::{Input, MixerAction, Monitoring};
 use project::ProjectState;
 use sample_stream::cache::PackCodec;
@@ -184,4 +184,39 @@ fn a_song_is_heard_with_its_mastering_at_the_mixs_loudness() {
     assert!((louder.unwrap() - 12.04).abs() < 0.3, "{louder:?}");
     let (mix, mastered) = (loudest(&mix, 0.6, 0.9), loudest(&mastered, 0.6, 0.9));
     assert!(mix > 0.02 && (mastered / mix - 1.0).abs() < 0.03, "{mastered} against {mix}");
+}
+
+/// Asked for over a song with nothing in its section, it isn't said to be
+/// heard; an effect put in then is, once half a second has sounded.
+#[test]
+fn the_section_is_said_to_be_heard_only_while_it_is() {
+    let made = tempfile::tempdir().unwrap();
+    let pack = tones(made.path(), "tones", 440.0);
+    let mut engine = WebEngine::new(RATE).unwrap();
+    engine.load(ProjectState::default().apply_all(&track_on("tones")).unwrap()).unwrap();
+    engine.install_instrument("tones", std::fs::read(&pack).unwrap()).unwrap();
+    assert_eq!(engine.report().mastering, Heard::Mix);
+    engine.command(Command::Mastering(true)).unwrap();
+    playing(&mut engine, 1.0);
+    assert_eq!(engine.report().mastering, Heard::Nothing, "asked for, and not there");
+
+    let limiter = signal::Block::new("90", signal::BlockKind::Signal("master-limiter".into()));
+    let add = effect_chains::EffectsAction {
+        owner: effect_chains::Owner::Mastering,
+        action: signal::ChainAction::AddBlock {
+            layer: "Main".into(),
+            block: limiter,
+            at: None,
+        },
+    };
+    engine.command(Command::Project(add.into())).unwrap();
+    assert_eq!(engine.report().mastering, Heard::Waits, "in, and its level not known yet");
+    engine
+        .command(Command::Transport(TransportAction::SeekNow { seconds: 0.0 }))
+        .unwrap();
+    engine.render_interleaved(u64::from(RATE), 128);
+    assert_eq!(engine.report().mastering, Heard::Mastered);
+    engine.command(Command::Mastering(false)).unwrap();
+    engine.render_interleaved(u64::from(RATE) / 10, 128);
+    assert_eq!(engine.report().mastering, Heard::Mix);
 }

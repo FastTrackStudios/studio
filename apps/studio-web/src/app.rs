@@ -949,7 +949,7 @@ pub fn Studio(ready: Ready) -> Element {
         Rc::new(move |said: Option<bool>| {
             let here = at.peek();
             let (Some(engine), Some(id)) = (players.engine(), library::setlist_of(&here.stack)) else {
-                return (false, None);
+                return Default::default();
             };
             let song = SongOf {
                 setlist: id.0,
@@ -1093,6 +1093,7 @@ pub fn Studio(ready: Ready) -> Element {
                     keep,
                     levels: Some(levels.clone()),
                     mastering: (there.is_none() && players.engine().is_some()).then(|| mastering.clone()),
+                    rests: players.rests(),
                 };
                 let set_mode = {
                     let players = players.clone();

@@ -16,11 +16,23 @@ use crate::icon::{I, Icon};
 use crate::sheet::Sheet;
 use crate::strip::{Fx, Switch};
 
+/// What the song goes out through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Through {
+    #[default]
+    Mix,
+    /// The mix still; the section as soon as the song sounds.
+    Waits,
+    Mastering,
+    /// The mix, though the section was asked for: nothing in it plays here.
+    Nothing,
+}
+
 /// How the host plays the section.
 #[derive(Clone, PartialEq)]
 pub struct Mastering {
-    /// The song is heard through it.
-    pub on: bool,
+    /// As it's heard, not as it was asked.
+    pub through: Through,
     /// How much louder it makes the song, dB: what it's turned down by.
     pub louder_db: Option<f64>,
     /// Hear it (`true`) or the mix.
@@ -35,9 +47,15 @@ const OFFERED: [(&str, &str); 4] = [
     ("fts:master-limiter", "Limiter"),
 ];
 
-/// What it does to the loudness, in words.
+/// What is heard, and what the section does to its loudness, in words.
 #[must_use]
-pub fn said(louder_db: Option<f64>) -> String {
+pub fn said(through: Through, louder_db: Option<f64>) -> String {
+    match through {
+        Through::Mix => return String::new(),
+        Through::Waits => return "On as soon as the song sounds".to_owned(),
+        Through::Nothing => return "You hear the mix: these effects can't play here".to_owned(),
+        Through::Mastering => {}
+    }
     match louder_db {
         Some(db) if db >= 0.05 => format!("{db:.1} dB louder, played at the mix's loudness"),
         Some(db) if db <= -0.05 => format!("{:.1} dB quieter than the mix", -db),
@@ -133,15 +151,15 @@ fn Section(mastering: Option<Mastering>, project: ReadSignal<ProjectState>, run:
     };
     let is_empty = shown.read().is_empty();
     rsx! {
-        if let Some(Mastering { on, louder_db, hear }) = mastering {
-            div { class: "st-all", "data-touch-mastering": "{on}",
+        if let Some(Mastering { through, louder_db, hear }) = mastering {
+            div { class: "st-all", "data-touch-mastering": match through { Through::Mix => "false", Through::Waits => "waits", Through::Mastering => "true", Through::Nothing => "nothing" },
                 span { class: "n",
                     if is_empty { "Add an effect to hear it" } else { "Hear mastering" }
-                    if on && !is_empty {
-                        small { style: "display:block; opacity:.7;", {said(louder_db)} }
+                    if through != Through::Mix && !is_empty {
+                        small { style: "display:block; opacity:.7;", {said(through, louder_db)} }
                     }
                 }
-                Switch { on: on && !is_empty, name: "Hear mastering", on_press: move |()| if !is_empty { hear.call(!on) } }
+                Switch { on: through == Through::Mastering && !is_empty, waits: through == Through::Waits && !is_empty, name: "Hear mastering", on_press: move |()| if !is_empty { hear.call(through == Through::Mix) } }
             }
         } else {
             // A page that only controls: what plays the song is elsewhere.
@@ -179,10 +197,17 @@ mod tests {
 
     #[test]
     fn what_it_does_to_the_loudness_is_said_and_that_it_is_taken_off() {
-        assert_eq!(said(Some(6.24)), "6.2 dB louder, played at the mix's loudness");
-        assert_eq!(said(Some(-1.5)), "1.5 dB quieter than the mix");
-        assert_eq!(said(Some(0.01)), "As loud as the mix");
-        assert_eq!(said(None), "Played at the mix's loudness");
+        let on = Through::Mastering;
+        assert_eq!(said(on, Some(6.24)), "6.2 dB louder, played at the mix's loudness");
+        assert_eq!(said(on, Some(-1.5)), "1.5 dB quieter than the mix");
+        assert_eq!(said(on, Some(0.01)), "As loud as the mix");
+        assert_eq!(said(on, None), "Played at the mix's loudness");
+        assert_eq!(
+            said(Through::Waits, None),
+            "On as soon as the song sounds",
+            "not said to be heard before it is"
+        );
+        assert!(said(Through::Nothing, Some(6.0)).starts_with("You hear the mix"));
     }
 
     #[test]

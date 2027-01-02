@@ -21,7 +21,7 @@ use launcher_model::device_mode::DeviceMode;
 use project::ProjectAction;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition};
 
-use crate::engine::EnginePlayer;
+use crate::engine::{EnginePlayer, Rests};
 use crate::session_view::Forward;
 use crate::show::now_ms;
 
@@ -33,17 +33,24 @@ pub struct Players {
     current: RefCell<Rc<dyn ShowPlayer>>,
     engine: RefCell<Option<EnginePlayer>>,
     mode: Cell<DeviceMode>,
+    /// The page's edits still to come to the store, which each engine reads.
+    rests: Rests,
     make: Box<dyn Fn(DeviceMode) -> Made>,
 }
 
 impl Players {
     /// Starting in `mode`; `make` makes each mode's player.
     pub fn new(mode: DeviceMode, make: impl Fn(DeviceMode) -> Made + 'static) -> Rc<Players> {
+        let rests = Rests::default();
         let (current, engine) = make(mode);
+        if let Some(engine) = &engine {
+            engine.saves_first(rests.clone());
+        }
         Rc::new(Players {
             current: RefCell::new(current),
             engine: RefCell::new(engine),
             mode: Cell::new(mode),
+            rests,
             make: Box::new(make),
         })
     }
@@ -55,6 +62,10 @@ impl Players {
     /// The engine, when the mode hears.
     pub fn engine(&self) -> Option<EnginePlayer> {
         self.engine.borrow().clone()
+    }
+
+    pub fn rests(&self) -> Rests {
+        self.rests.clone()
     }
 
     /// Now in `mode`: a setting changed keeps the player; another mode
@@ -74,6 +85,9 @@ impl Players {
             engine.close();
         }
         let (next, engine) = (self.make)(mode);
+        if let Some(engine) = &engine {
+            engine.saves_first(self.rests.clone());
+        }
         if !next.is_remote() {
             carry(&here, next.as_ref());
         }

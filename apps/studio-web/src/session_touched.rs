@@ -329,7 +329,7 @@ pub fn TouchedSession(
     let mut looping = use_signal(|| false);
     let mut levels = use_signal(Vec::new);
     // Heard through its mastering section, and how much louder that is.
-    let mut mastered = use_signal(|| (false, None::<f64>));
+    let mut mastered = use_signal(|| (session_touch::Through::Mix, None::<f64>));
     let mut known_shapes = use_signal(|| 0_u64);
     let mut beat = use_signal(|| 0_u64);
     let mut people = use_signal(session_people::Here::default);
@@ -425,10 +425,24 @@ pub fn TouchedSession(
             }
         }
     });
+    // The song is about to be read for the engine: saved now, so it's in it.
+    let on_ask = use_hook(|| {
+        let (unsaved, latest) = (unsaved.clone(), latest.clone());
+        let ask: Rc<dyn Fn()> = Rc::new(move || {
+            // Let go of first: what's kept is shown again.
+            let keep = latest.borrow().keep.clone();
+            save(&unsaved, keep.as_ref());
+        });
+        played.rests.held_by(ask.clone());
+        ask
+    });
     // Left with an edit just made: saved now.
     use_drop({
-        let (unsaved, latest) = (unsaved.clone(), latest.clone());
-        move || save(&unsaved, latest.borrow().keep.as_ref())
+        let rests = played.rests.clone();
+        move || {
+            on_ask();
+            rests.let_go(&on_ask);
+        }
     });
     let execute = use_callback({
         let source = source.clone();
@@ -612,7 +626,7 @@ pub fn TouchedSession(
     });
     let options = session_touch::Options {
         mastering: played.mastering.is_some().then(|| session_touch::Mastering {
-            on: mastered().0,
+            through: mastered().0,
             louder_db: mastered().1,
             hear,
         }),
@@ -718,5 +732,119 @@ fn SongPanel(
                 },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use headless_window::Headless;
+    use launcher_model::RowKind;
+    use launcher_model::navigation::{Opened, Place, Where};
+
+    use super::*;
+    use crate::engine::{EnginePlayer, Hears, Media};
+    use crate::library::{self, Library};
+    use crate::players::Players;
+    use crate::session_view::SessionViews;
+
+    /// The song a phone's page shows, and what plays it.
+    #[derive(Clone)]
+    struct Opens {
+        library: Library,
+        players: Rc<Players>,
+        song: SongOf,
+        file: std::path::PathBuf,
+        project: ProjectState,
+    }
+
+    #[component]
+    fn Page() -> Element {
+        let opens = use_context::<Opens>();
+        use_context_provider(session_touch::Stay::new);
+        let set = setlist::SetlistId(opens.song.setlist.clone());
+        let (home, order) = (use_signal(Default::default), use_signal(|| None));
+        let at = use_signal(|| Where::at(Place::Setlists).push(Opened::Setlist(set)).show_tab(Tab::Mixer));
+        let press = use_callback(|_| {});
+        use_context_provider(|| InLauncher {
+            home,
+            at,
+            order,
+            press: EventHandler::new(move |to| press.call(to)),
+        });
+        let nowhere = use_callback(|_| {});
+        let touch = Touched {
+            width: 360.0,
+            songs: Vec::new(),
+            read: Rc::default(),
+            on_open: EventHandler::new(move |_: usize| nowhere.call(())),
+            mode: DeviceMode::default(),
+            on_mode: EventHandler::new(move |_| nowhere.call(())),
+        };
+        let played = use_hook(|| {
+            let (library, file) = (opens.library.clone(), opens.file.clone());
+            Played {
+                player: opens.players.clone(),
+                forward: Some(opens.players.forward()),
+                keep: Some(Rc::new(move |was, now| {
+                    library::keep_session(&library, &file, was, now);
+                })),
+                levels: None,
+                mastering: None,
+                rests: opens.players.rests(),
+            }
+        });
+        rsx! {
+            div { style: "position:relative; width:360px; height:740px;",
+                SessionViews { tab: Tab::Mixer, project: opens.project, song: opens.song, played, touch, there: None, line: None }
+            }
+        }
+    }
+
+    /// Release 21's fault: an effect put in the mastering section and Play
+    /// pressed at once, the engine read the song before the page had kept it,
+    /// and played the mix with the switch on.
+    #[test]
+    fn an_effect_put_in_just_before_the_engine_reads_the_song_is_in_it() {
+        let drive = crate::fixture::drive(20_000).unwrap();
+        let drive = studio_web_assembly::AnyDrive::Fake(drive);
+        let library = pollster::block_on(library::open(drive, crate::fixture::org(), Rc::new(|_| {}))).unwrap();
+        let id = library::setlist_named(&library.store, crate::fixture::MADE_UP_SET).unwrap();
+        let order = library::running_order(&library.store, &id).unwrap();
+        pollster::block_on(library::fetch_sessions(&library, &order));
+        let RowKind::Song { folder: Some(folder), .. } = &order.songs()[0].what else {
+            panic!("a song with a session")
+        };
+        let engine = EnginePlayer::new(library.clone(), Media::Plain(String::new()), None, Hears::Tracks);
+        let made = engine.clone();
+        let opens = Opens {
+            file: library::session_file(&library.store, std::path::Path::new(folder)).unwrap(),
+            project: library::read_song(&library.store, &order, 0).unwrap().project,
+            players: Players::new(DeviceMode::default(), move |_| (Rc::new(made.clone()), Some(made.clone()))),
+            song: SongOf { setlist: id.0, song: 0 },
+            library,
+        };
+        let song = opens.song.clone();
+        let mut window = Headless::new(VirtualDom::new(Page).with_root_context(opens), (360, 740), 0.0);
+        let mut now = 0.0;
+        let mut settle = |window: &mut Headless| {
+            for _ in 0..12 {
+                now += 50.0;
+                window.settle(now);
+            }
+            now
+        };
+        settle(&mut window);
+        for press in ["[data-touch=more]", "[data-touch=mastering]", "[data-touch-to=Limiter]"] {
+            let at = window.middle(press).unwrap_or_else(|| panic!("{press} is there"));
+            let now = settle(&mut window);
+            window.down(at, now);
+            window.up(at, now + 40.0);
+            // The last one isn't given the time to rest: no frame passes.
+            if press != "[data-touch-to=Limiter]" {
+                settle(&mut window);
+            }
+        }
+        let loaded = window.in_runtime(|| engine.reads(&song)).expect("its session is here");
+        assert!(loaded.contains("master-limiter"), "what the page shows is what's played");
     }
 }

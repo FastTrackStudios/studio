@@ -235,6 +235,7 @@
 .st .st-switch { flex: none; position: relative; width: 60px; height: 48px; }
 .st-switch::before { content: ""; position: absolute; left: 2px; right: 2px; top: 8px; bottom: 8px; border-radius: 16px; background: var(--rule); transition: background .12s; }
 .st-switch i { position: absolute; top: 11px; left: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink-2); transition: transform .12s; }
+.st-switch[aria-checked=mixed] i { transform: translateX(12px); }
 .st-switch[aria-checked=true]::before { background: var(--accent); }
 .st-switch[aria-checked=true] i { transform: translateX(24px); background: #fff; }
 .st-effects { display: flex; flex-direction: column; padding: 6px 0 12px 20px; }
