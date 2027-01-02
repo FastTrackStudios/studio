@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 86);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 87);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.

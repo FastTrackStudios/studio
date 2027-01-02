@@ -250,7 +250,9 @@ state; anything else is refused before a file is made.
 An export makes several `versions` of each song in one call, 16 at most, each
 with a name of its own, its own file (`Song (Ceiling -3).wav`) and its own
 figures in the report. One without a `change` is the song as it is; a `change`
-beside `versions` is in all of them.
+beside `versions` is in all of them. A version's own `mastering` (`true` or
+`false`) overrules the export's, so the plain mix and its masters come from one
+call: `[{"name": "Mix"}, {"name": "Master", "mastering": true}]`.
 
 ```sh
 session bounce --versions '[

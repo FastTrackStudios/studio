@@ -141,6 +141,27 @@ fn an_effect_is_taken_out_or_put_in_on_the_copy_and_a_render_takes_the_same_list
 }
 
 #[test]
+fn a_choice_and_a_frequency_are_tried_by_name_as_they_are_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let eq = json!({
+        "action": "effects.add_block", "owner": "master", "layer": "Main",
+        "block": { "id": "90", "kind": { "signal": "eq" } },
+    });
+    let named = json!({
+        "action": "effect_settings.set_effect_settings", "slot": 90,
+        "settings": { "type_1": "high shelf", "freq_1": "8 kHz", "gain_1": 1 },
+    });
+    let calls = |list: &[&Value]| list.iter().map(|call| serde_json::from_value((*call).clone()).unwrap()).collect();
+    let tried = engine.tried_on(&engine.project.state(), calls(&[&eq, &named])).expect("tried");
+    for made in [&eq, &named] {
+        call(&engine, made.clone()).expect("in the song");
+    }
+    let block = |state: &project::ProjectState| state.effects.block(90).unwrap().2.clone();
+    assert_eq!(block(&tried), block(&engine.project.state()));
+}
+
+#[test]
 fn what_may_not_be_tried_is_refused_before_anything_is_made() {
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());

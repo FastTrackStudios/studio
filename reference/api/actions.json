@@ -1,5 +1,5 @@
 {
-"version": "1.86",
+"version": "1.87",
 "contracts": {
 "account": {
  "actions": {
@@ -1642,7 +1642,7 @@
   "Bands": {"oneOf":[{"const":"octave","type":"string"},{"const":"third","type":"string"}]},
   "BounceRequest": {"properties":{"buses":{"default":[],"items":{"type":"string"},"type":"array"},"change":{"items":{"$ref":"#/$defs/Call"},"type":"array"},"folder":{"default":null,"type":["string","null"]},"mastering":{"default":false,"type":"boolean"},"mix":{"default":true,"type":"boolean"},"sample":{"$ref":"#/$defs/Sample","default":"int24"},"sample_rate":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"songs":{"$ref":"#/$defs/BounceSongs","default":"open"},"stems":{"default":false,"type":"boolean"},"tail_ms":{"default":10000,"format":"uint32","minimum":0,"type":"integer"},"tail_until_db":{"default":-90.0,"format":"double","type":["number","null"]},"versions":{"items":{"$ref":"#/$defs/BounceVersion"},"type":"array"}},"type":"object"},
   "BounceSongs": {"oneOf":[{"const":"open","type":"string"},{"const":"playing_set","type":"string"},{"additionalProperties":false,"properties":{"setlist":{"type":"string"}},"required":["setlist"],"type":"object"},{"additionalProperties":false,"properties":{"named":{"items":{"type":"string"},"type":"array"}},"required":["named"],"type":"object"}]},
-  "BounceVersion": {"properties":{"change":{"default":[],"items":{"$ref":"#/$defs/Call"},"type":"array"},"name":{"type":"string"}},"required":["name"],"type":"object"},
+  "BounceVersion": {"properties":{"change":{"default":[],"items":{"$ref":"#/$defs/Call"},"type":"array"},"mastering":{"type":["boolean","null"]},"name":{"type":"string"}},"required":["name"],"type":"object"},
   "Call": {"properties":{"action":{"type":"string"}},"required":["action"],"type":"object"},
   "Channels": {"enum":["mono","stereo"],"type":"string"},
   "FileType": {"enum":["wav","aiff","flac"],"type":"string"},
@@ -2532,7 +2532,7 @@
   "get_session": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_set_performance": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_set_prepared": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.44"},
-  "get_setlist": {"effect":"reads","input":{"properties":{"setlist":{"$ref":"#/$defs/SetlistId"}},"required":["setlist"],"type":"object"},"since":"1.0"},
+  "get_setlist": {"effect":"reads","input":{"properties":{"setlist":{"anyOf":[{"$ref":"#/$defs/SetlistId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.0"},
   "get_setlist_changes": {"effect":"reads","input":{"properties":{"from":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"setlist":{"$ref":"#/$defs/SetlistId"},"to":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]}},"required":["setlist"],"type":"object"},"since":"1.0"},
   "get_setlist_problems": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_setlists": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},

@@ -256,6 +256,8 @@ pub fn ops(window: bool) -> Vec<Op> {
                 description
             };
             let mut op = Op::new(entry.name.to_string(), effect, description, input);
+            // What a tool list shows: its first line may end mid-sentence.
+            op.summary = api::sentence(&op.description);
             if !window && is_windows_own(entry) {
                 op.unavailable = Some(NO_WINDOW.to_owned());
             }

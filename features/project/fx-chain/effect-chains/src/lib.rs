@@ -231,7 +231,13 @@ impl EffectsQuery {
         };
         Ok(match self {
             EffectsQuery::GetChain { owner } => EffectsAnswer::Chain {
-                chain: chains.chain(*owner).cloned().ok_or(EffectsError::NoSuchChain { owner: *owner })?,
+                chain: match (chains.chain(*owner), owner) {
+                    (Some(chain), _) => chain.clone(),
+                    // Every song has these two, with nothing in them at first.
+                    (None, Owner::Master) => Chain::serial("master", Vec::new()),
+                    (None, Owner::Mastering) => Chain::serial("mastering", Vec::new()),
+                    (None, _) => return Err(EffectsError::NoSuchChain { owner: *owner }),
+                },
             },
             EffectsQuery::GetBlock { owner, layer, block: id } => EffectsAnswer::Block {
                 block: block(*owner, layer, id)?,

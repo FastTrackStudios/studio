@@ -349,6 +349,12 @@ fn setlists_the_library_and_the_account_are_run_by_name_once_the_app_hands_them_
         by_name(&engine, serde_json::json!({"action": "get_setlist", "setlist": "nope"})),
         Err(actions::Refusal::Setlist(_))
     ));
+    for named in [serde_json::json!({}), serde_json::json!({"setlist": "sunday"}), serde_json::json!({"setlist": "Sunday"})] {
+        let mut body = named;
+        body["action"] = "get_setlist".into();
+        let set = by_name(&engine, body).expect("the only one").expect("an answer");
+        assert_eq!(set["setlist"]["name"], "Sunday");
+    }
     assert_eq!(
         by_name(&engine, serde_json::json!({"action": "get_set_performance"})).expect("read"),
         Some(serde_json::Value::Null),

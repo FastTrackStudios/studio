@@ -539,7 +539,7 @@ fn the_mixing_guides_say_which_tool_answers_what() {
         "the section first"
     );
     assert!(master.contains("mastering: true"), "its export says so");
-    let plain_mix = master.find("listen_start_bounce {versions").unwrap();
+    let plain_mix = master.find("listen_start_bounce {sample").unwrap();
     let compared = master.find("listen_compare_sounds").unwrap();
     assert!(plain_mix < compared && compared < master.find("Hand over").unwrap());
     // The engine refuses any other id.
@@ -563,6 +563,7 @@ fn the_mixing_guides_calls_are_taken_as_written() {
         "action": "effects.add_block", "owner": "mastering", "layer": "Main",
         "block": { "id": "901", "kind": { "signal": "master-limiter" }, "params": { "in_gain": 3, "ceiling": -1 } },
     });
+    let named = json!({ "action": "effect_settings.set_effect_settings", "slot": 901, "settings": { "in_gain": 3 } });
     let mix = json!({ "file": { "path": "Renders/Mix.wav" } });
     let seconds = json!({ "from": 10.0, "to": 14.0 });
     for (name, args) in [
@@ -591,6 +592,7 @@ fn the_mixing_guides_calls_are_taken_as_written() {
             "listen_render_points",
             json!({ "points": [{ "track": 2, "at": "post_fader" }], "span": seconds, "folder": "/tmp/points", "master": "mix" }),
         ),
+        ("read_get_setlist", json!({})),
         ("effects_read_list_chains", json!({})),
         ("effects_read_get_chain", json!({ "owner": "master" })),
         ("plugin_query_list_effect_parameters", json!({ "slot": 7, "changed": true })),
@@ -600,7 +602,7 @@ fn the_mixing_guides_calls_are_taken_as_written() {
         ),
         (
             "listen_start_bounce",
-            json!({ "mastering": true, "versions": [{ "name": "Master", "change": [limiter] }] }),
+            json!({ "sample": "float32", "versions": [{ "name": "Mix" }, { "name": "Master", "mastering": true, "change": [limiter, named] }] }),
         ),
         (
             "batch",

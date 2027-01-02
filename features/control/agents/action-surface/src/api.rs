@@ -428,7 +428,7 @@ pub fn written(table: &Value) -> String {
 }
 
 /// What an action does in a sentence: its description's first.
-fn sentence(description: &str) -> String {
+pub(crate) fn sentence(description: &str) -> String {
     let words = description
         .split("\n\n")
         .next()

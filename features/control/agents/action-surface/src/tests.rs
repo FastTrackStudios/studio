@@ -474,3 +474,17 @@ fn comparing_a_mix_is_qualified_and_editing_keeps_the_short_name() {
         assert!(mix.input["properties"].get(field).is_some(), "missing {field}");
     }
 }
+
+/// What a list of tools shows of an action is its whole first sentence, not
+/// its first line (#2970).
+#[test]
+fn a_summary_is_a_whole_sentence() {
+    let ops = crate::ops(true);
+    let of = |name: &str| ops.iter().find(|op| op.name == name).unwrap();
+    for name in ["listen.compare", "listen.compare_sounds", "listen.start_bounce"] {
+        let op = of(name);
+        assert!(op.summary.ends_with('.'), "{name}: {}", op.summary);
+        let all = op.description.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(all.starts_with(&op.summary), "{name}: {}", op.summary);
+    }
+}

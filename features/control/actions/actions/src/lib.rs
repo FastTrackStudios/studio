@@ -178,8 +178,13 @@ pub mod read {
             #[serde(default)]
             to: Option<u32>,
         },
-        /// One setlist with each entry's song here or not (`setlist::Resolved`).
-        GetSetlist { setlist: setlist::SetlistId },
+        /// One setlist with each entry's song here or not (`setlist::Resolved`):
+        /// by its id or its name; with none given the one that's open, or the
+        /// only one there is.
+        GetSetlist {
+            #[serde(default)]
+            setlist: Option<setlist::SetlistId>,
+        },
         /// The song library (`song::Library`), or the songs whose title or
         /// artist has `query` in it.
         GetLibrary {

@@ -1,4 +1,4 @@
-# Every action, version 1.86
+# Every action, version 1.87
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -2301,7 +2301,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_setlists` | Every setlist, event, person and team (`setlist::Setlists`), from the setlist store. | reads |  | 1.0 |
 | `get_event_report` | A view of an event: its show order, tech sheet, teams, or one person's schedule, as data and as printable text (`{"report": event_report::Report, "text": "…"}`). | reads | `event`, `report` | 1.0 |
 | `get_setlist_changes` | What changed in a setlist from revision `from` (the last published when none) to revision `to` (as it is now when none), as data and as printable text (`{"changes": event_report::Changes, "text": "…"}`). | reads | `from`?, `setlist`, `to`? | 1.0 |
-| `get_setlist` | One setlist with each entry's song here or not (`setlist::Resolved`). | reads | `setlist` | 1.0 |
+| `get_setlist` | One setlist with each entry's song here or not (`setlist::Resolved`): by its id or its name; with none given the one that's open, or the only one there is. | reads | `setlist`? | 1.0 |
 | `get_library` | The song library (`song::Library`), or the songs whose title or artist has `query` in it. | reads | `query`? | 1.0 |
 | `get_setlist_problems` | The song and setlist files that couldn't be read, and why (`setlist::FileProblem`s). | reads |  | 1.0 |
 | `get_set_performance` | The setlist being played: the current song and the order (`Option<setlist::Performance>`). | reads |  | 1.0 |
