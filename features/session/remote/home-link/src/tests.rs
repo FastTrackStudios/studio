@@ -812,14 +812,21 @@ async fn listening_switched_from_a_phone_is_told_to_all_and_outlives_its_line() 
     let off = Listening { on: false, may: true };
     assert_eq!((listening(&on_page), listening(&on_again)), (off, off));
     house.listen(true);
-    assert_eq!((listening(&on_page), listening(&on_again)), (on, on), "the window's switch shows here");
+    assert_eq!(
+        (listening(&on_page), listening(&on_again)),
+        (on, on),
+        "the window's switch shows here"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_who_may_only_listen_sees_that_somebody_does_and_switches_nothing() {
     let house = Fake::new();
     house.listen(true);
-    let only_listens = Rights { edit: false, ..Rights::OWN };
+    let only_listens = Rights {
+        edit: false,
+        ..Rights::OWN
+    };
     let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), only_listens).await;
     let (desk, hearing) = desk(&home).await;
     until(&hearing, |heard| (heard == Heard::Up).then_some(()));
