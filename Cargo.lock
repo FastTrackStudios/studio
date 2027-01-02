@@ -25931,6 +25931,7 @@ dependencies = [
  "ignition-pages",
  "item",
  "js-sys",
+ "key-bindings",
  "launcher-home",
  "launcher-model",
  "launcher-view",

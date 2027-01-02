@@ -487,6 +487,16 @@ impl Bench {
         done
     }
 
+    /// What an undo here would take back and a redo make again, by name.
+    pub fn steps(&self) -> [Option<String>; 2] {
+        self.host.source.borrow().steps()
+    }
+
+    /// A drag begins or ends: what it does is one step.
+    pub fn hold(&self, on: bool) {
+        self.host.source.borrow_mut().hold(on);
+    }
+
     /// A MIDI editor's action: what it comes to on the project's items
     /// (`midi_item::MidiItemAction::to_item_actions`), run as one step. A refusal is shown on the window's line.
     pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
@@ -979,6 +989,42 @@ fn factory_keys() -> key_bindings::KeyBindings {
     let (profile, _) = factory_settings::keymaps::keymap(None);
     let name = Some(profile.name.clone());
     key_bindings::KeyBindings::from_profiles(vec![profile], name)
+}
+
+/// Which way a key goes through the undo, by the factory keymap as a window
+/// reads it; Cmd is its Ctrl. Only with one of them held: a letter alone is
+/// some view's, or somebody typing.
+#[derive(Clone)]
+pub struct HistoryKeys(Rc<key_bindings::KeyBindings>);
+
+impl Default for HistoryKeys {
+    fn default() -> HistoryKeys {
+        HistoryKeys(Rc::new(factory_keys()))
+    }
+}
+
+impl HistoryKeys {
+    /// What `key` (a browser's name for it) does with `held`.
+    #[must_use]
+    pub fn of(&self, key: &str, held: key_bindings::Modifiers) -> Option<project::HistoryAction> {
+        if !(held.ctrl || held.meta) {
+            return None;
+        }
+        let held = key_bindings::Modifiers {
+            ctrl: true,
+            meta: false,
+            ..held
+        };
+        let keys = key_bindings::Keys(vec![key_bindings::Chord::from_key(key, held)?]);
+        let key_bindings::Lookup::Run(binding) = self.0.lookup(&key_bindings::Context::Global, &keys) else {
+            return None;
+        };
+        match key_bindings::Command::of_call(&binding.run)? {
+            key_bindings::Command::Undo => Some(project::HistoryAction::Undo),
+            key_bindings::Command::Redo => Some(project::HistoryAction::Redo),
+            _ => None,
+        }
+    }
 }
 
 /// The `midi_editor` action a binding names (`midi_editor.toggle_midi_snap`).

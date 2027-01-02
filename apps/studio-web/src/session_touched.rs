@@ -11,8 +11,7 @@ use launcher_model::device_mode::{DeviceMode, Mode};
 use launcher_model::navigation::Tab;
 use launcher_model::{Press, RowKind, RunningOrder};
 use launcher_view::InLauncher;
-use project::{ProjectAction, ProjectState};
-use session_touch::undo::History;
+use project::{HistoryAction, ProjectAction, ProjectState};
 use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
 use show_position::SongOf;
 use timeline_view_model::Edit;
@@ -212,15 +211,14 @@ pub fn EffectBeside(
     let looping = use_memo(move || shown().looping);
     use_hook(|| there.as_ref().map(|there| provide_context(there.kit.clone())));
     let live = use_live(there.as_ref(), beat.into());
+    let holding = bench.clone();
     let run = use_callback(move |edit: Edit| {
         // A refusal is on the page's line already.
         let _ = bench.run(edit);
     });
-    let held = use_callback(move |on: bool| {
-        if let Some(there) = &there {
-            there.song.borrow_mut().hold(on);
-        }
-    });
+    let held = use_callback(move |on: bool| holding.hold(on));
+    // Put away with a finger still on a control: that drag is over.
+    use_drop(move || held.call(false));
     let levels = use_signal(Vec::new);
     let (songs, song) = (use_signal(Vec::new), use_signal(|| 0_usize));
     let (recording, far) = (use_signal(|| false), use_signal(|| None));
@@ -324,7 +322,6 @@ pub fn TouchedSession(
         Some(there) => there.song.clone(),
         None => own.clone(),
     };
-    let history = use_hook(|| Rc::new(RefCell::new(History::default())));
     let mut shown = use_signal(|| source.borrow().project().clone());
     let mut timeline = use_signal(|| source.borrow().timeline().clone());
     let mut playhead = use_signal(|| source.borrow().playhead(now_ms()));
@@ -351,7 +348,6 @@ pub fn TouchedSession(
         *handed.borrow_mut() = project.clone();
         if unsaved.borrow().is_none() && *shown.peek() != project {
             own.borrow_mut().read_again(project.clone());
-            *history.borrow_mut() = History::default();
             shown.set(project.clone());
         }
     }
@@ -435,28 +431,12 @@ pub fn TouchedSession(
         move || save(&unsaved, latest.borrow().keep.as_ref())
     });
     let execute = use_callback({
-        let (source, history) = (source.clone(), history.clone());
+        let source = source.clone();
         move |edit: Edit| {
-            let actions = match &edit {
-                Edit::Project(action) => vec![action.clone()],
-                Edit::Together(actions) => actions.clone(),
-                _ => Vec::new(),
-            };
-            let before = (!actions.is_empty()).then(|| source.borrow().project().clone());
+            let changes = matches!(edit, Edit::Project(_) | Edit::Together(_));
             source.borrow_mut().execute(edit, now_ms())?;
-            if !actions.is_empty() {
-                let after = source.borrow().project().clone();
-                if let Some(before) = before {
-                    let mut history = history.borrow_mut();
-                    if let [action] = &actions[..]
-                        && !session_touch::undo::inverse(&before, action).is_empty()
-                    {
-                        history.did(&before, action);
-                    } else {
-                        history.together(session_text::changes(&after, &before), actions);
-                    }
-                }
-                shown.set(after);
+            if changes {
+                shown.set(source.borrow().project().clone());
             }
             if *timeline.peek() != *source.borrow().timeline() {
                 timeline.set(source.borrow().timeline().clone());
@@ -467,33 +447,17 @@ pub fn TouchedSession(
     let run = use_callback(move |edit| {
         let _ = execute.call(edit);
     });
-    let undo = use_callback({
-        let (source, history, there) = (source.clone(), history.clone(), there.clone());
-        move |back: bool| {
-            if let Some(there) = &there {
-                // Nothing left to take back: nothing happens.
-                if there.song.borrow_mut().step(back).is_ok() {
-                    let _ = history.borrow_mut().step(back);
-                    shown.set(source.borrow().project().clone());
-                }
-                return;
-            }
-            let actions = history.borrow_mut().step(back);
-            if !actions.is_empty() && source.borrow_mut().execute(Edit::Together(actions), now_ms()).is_ok() {
-                shown.set(source.borrow().project().clone());
-            }
-        }
+    let go_through = use_callback(move |way: HistoryAction| {
+        // Nothing left to take back: nothing happens.
+        let _ = execute.call(Edit::Project(ProjectAction::History(way)));
     });
-    let labels = history.clone();
+    crate::browser::use_history_keys(go_through);
+    let undo = use_callback(move |back: bool| {
+        go_through.call(if back { HistoryAction::Undo } else { HistoryAction::Redo });
+    });
     let held = use_callback({
-        let history = history.clone();
-        let there = there.clone();
-        move |on: bool| {
-            history.borrow_mut().hold(on);
-            if let Some(there) = &there {
-                there.song.borrow_mut().hold(on);
-            }
-        }
+        let source = source.clone();
+        move |on: bool| source.borrow_mut().hold(on)
     });
     // Left with a finger still on a control: that drag is over.
     use_drop(move || held.call(false));
@@ -654,7 +618,7 @@ pub fn TouchedSession(
         }),
         history: {
             let _ = shown.read();
-            labels.borrow().labels()
+            source.borrow().steps()
         },
         sessions: Some(use_callback(move |()| {
             press.call(Press::Place(launcher_model::navigation::Place::Sessions))

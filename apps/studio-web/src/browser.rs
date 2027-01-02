@@ -306,34 +306,83 @@ fn inner_height() -> f64 {
 /// its component is there.
 pub fn use_space(pressed: Callback<()>) {
     #[cfg(target_arch = "wasm32")]
+    use_keys(move |event, on| {
+        let field = on.is_some_and(|on| is_field(on) || on.tag_name() == "SELECT");
+        if event.code() != "Space" || event.repeat() || field {
+            return false;
+        }
+        pressed.call(());
+        true
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = pressed;
+}
+
+/// `go` whenever a key goes through the undo (Ctrl or Cmd with Z, and with
+/// Shift), for as long as its component is there. Where one types, the keys
+/// are the field's.
+#[cfg(feature = "session-pages")]
+pub fn use_history_keys(go: Callback<project::HistoryAction>) {
+    #[cfg(target_arch = "wasm32")]
     {
-        use wasm_bindgen::JsCast as _;
-        type Heard = wasm_bindgen::closure::Closure<dyn FnMut(web_sys::KeyboardEvent)>;
-        let heard = use_hook(|| {
-            let heard = Heard::new(move |event: web_sys::KeyboardEvent| {
-                let on = event.target().and_then(|on| on.dyn_into::<web_sys::HtmlElement>().ok());
-                let types =
-                    on.is_some_and(|on| matches!(on.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") || on.is_content_editable());
-                if event.code() != "Space" || event.repeat() || types {
-                    return;
-                }
-                // Nor does it scroll the page, nor press the button pressed last.
-                event.prevent_default();
-                pressed.call(());
-            });
-            if let Some(window) = web_sys::window() {
-                let _ = window.add_event_listener_with_callback("keydown", heard.as_ref().unchecked_ref());
+        let keys = use_hook(view_shell::HistoryKeys::default);
+        use_keys(move |event, on| {
+            // A slider or a box ticked is an input too, and has no undo of its own.
+            let pressed = |on: &web_sys::HtmlElement| {
+                matches!(
+                    on.get_attribute("type").as_deref(),
+                    Some("range" | "checkbox" | "radio" | "button" | "submit" | "color")
+                )
+            };
+            if on.is_some_and(|on| is_field(on) && !pressed(on)) {
+                return false;
             }
-            std::rc::Rc::new(heard)
-        });
-        use_drop(move || {
-            if let Some(window) = web_sys::window() {
-                let _ = window.remove_event_listener_with_callback("keydown", (*heard).as_ref().unchecked_ref());
-            }
+            let held = key_bindings::Modifiers {
+                ctrl: event.ctrl_key(),
+                alt: event.alt_key(),
+                shift: event.shift_key(),
+                meta: event.meta_key(),
+            };
+            let Some(way) = keys.of(&event.key(), held) else {
+                return false;
+            };
+            go.call(way);
+            true
         });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = pressed;
+    let _ = go;
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_field(on: &web_sys::HtmlElement) -> bool {
+    matches!(on.tag_name().as_str(), "INPUT" | "TEXTAREA") || on.is_content_editable()
+}
+
+/// Each key gone down in the page, with what has the focus, for as long as the
+/// component is there. `heard` says whether it took the key: then it does
+/// nothing else (scroll the page, press the button pressed last).
+#[cfg(target_arch = "wasm32")]
+fn use_keys(mut heard: impl FnMut(&web_sys::KeyboardEvent, Option<&web_sys::HtmlElement>) -> bool + 'static) {
+    use wasm_bindgen::JsCast as _;
+    type Heard = wasm_bindgen::closure::Closure<dyn FnMut(web_sys::KeyboardEvent)>;
+    let heard = use_hook(move || {
+        let heard = Heard::new(move |event: web_sys::KeyboardEvent| {
+            let on = event.target().and_then(|on| on.dyn_into::<web_sys::HtmlElement>().ok());
+            if heard(&event, on.as_ref()) {
+                event.prevent_default();
+            }
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback("keydown", heard.as_ref().unchecked_ref());
+        }
+        std::rc::Rc::new(heard)
+    });
+    use_drop(move || {
+        if let Some(window) = web_sys::window() {
+            let _ = window.remove_event_listener_with_callback("keydown", (*heard).as_ref().unchecked_ref());
+        }
+    });
 }
 
 /// `ms` milliseconds, on the page's own timer.

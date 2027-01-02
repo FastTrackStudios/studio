@@ -69,7 +69,8 @@ mod views {
     use effect_chains::Owner;
     use launcher_model::navigation::Tab;
     use mixer::StripId;
-    use project::{ProjectAction, ProjectState};
+    use project::{HistoryAction, ProjectAction, ProjectState};
+    use session_touch::undo::History;
     use show_position::{ShowAction, ShowPlayer, SongOf};
     use timeline::Timeline;
     use timeline_view_model::source::{Shown, Source};
@@ -83,6 +84,9 @@ mod views {
 
     /// The meters are read this often, ms.
     const METER_MS: u32 = 45;
+
+    /// The line under the views: the last step, and the mastering section's.
+    const LINE_PX: u32 = 36;
 
     /// The loop turns this long before its end, so a late frame doesn't miss it.
     const ROUND_AHEAD: f64 = 0.04;
@@ -98,6 +102,8 @@ mod views {
         /// Seconds played round and round, and whether they are.
         round: Option<(f64, f64)>,
         looping: bool,
+        /// What was done here, to be taken back.
+        history: History,
     }
 
     impl SessionSource {
@@ -111,6 +117,7 @@ mod views {
                 keep: played.keep,
                 round: None,
                 looping: false,
+                history: History::default(),
             }
         }
 
@@ -124,12 +131,52 @@ mod views {
             let _ = self.player.act(&action);
         }
 
-        /// The session as Drive has it now, changed elsewhere.
+        /// The session as Drive has it now: changed elsewhere, what was done
+        /// here can't be told from the rest any more; or the page's own edits,
+        /// saved and read again.
         pub fn read_again(&mut self, project: ProjectState) {
-            self.project = project;
+            if self.project != project {
+                self.project = project;
+                self.history = History::default();
+            }
         }
 
-        fn step(&mut self, next: ProjectState, actions: &[ProjectAction]) {
+        /// `actions` made, a step to take back.
+        fn edit(&mut self, actions: Vec<ProjectAction>) -> Result<(), Refusal> {
+            let next = match &actions[..] {
+                [action] => self.project.apply(action)?,
+                _ => self.project.apply_all(&actions)?,
+            };
+            let was = self.step(next, &actions);
+            match &actions[..] {
+                [action] if !session_touch::undo::inverse(&was, action).is_empty() => self.history.did(&was, action),
+                _ => self.history.together(session_text::changes(&self.project, &was), actions),
+            }
+            Ok(())
+        }
+
+        /// The last step taken back, or made again. With none, nothing happens.
+        fn go(&mut self, way: HistoryAction) -> Result<(), Refusal> {
+            let back = way == HistoryAction::Undo;
+            let actions = self.history.step(back);
+            if actions.is_empty() {
+                return Ok(());
+            }
+            match self.project.apply_all(&actions) {
+                Ok(next) => {
+                    self.step(next, &actions);
+                    Ok(())
+                }
+                Err(why) => {
+                    // Still the last step.
+                    self.history.step(!back);
+                    Err(why.into())
+                }
+            }
+        }
+
+        /// The session is `next` by `actions`; what it was.
+        fn step(&mut self, next: ProjectState, actions: &[ProjectAction]) -> ProjectState {
             let was = std::mem::replace(&mut self.project, next);
             if let Some(forward) = &self.forward {
                 actions.iter().for_each(|action| forward(action));
@@ -137,6 +184,7 @@ mod views {
             if let Some(keep) = &self.keep {
                 keep(&was, &self.project);
             }
+            was
         }
     }
 
@@ -167,14 +215,9 @@ mod views {
 
         fn execute(&mut self, edit: Edit, _now_ms: f64) -> Result<(), Refusal> {
             match edit {
-                Edit::Project(action) => {
-                    let next = self.project.apply(&action)?;
-                    self.step(next, std::slice::from_ref(&action));
-                }
-                Edit::Together(actions) => {
-                    let next = self.project.apply_all(&actions)?;
-                    self.step(next, &actions);
-                }
+                Edit::Project(ProjectAction::History(way)) => self.go(way)?,
+                Edit::Project(action) => self.edit(vec![action])?,
+                Edit::Together(actions) => self.edit(actions)?,
                 Edit::Timeline(action) => self.timeline = self.timeline.apply(&action)?,
                 // Listening to the audio is the desktop engine's (the web's has no analysis yet).
                 Edit::Engine(_) | Edit::Preset(_) => return Err(Refusal::NoEngine),
@@ -204,6 +247,14 @@ mod views {
                 }
             }
             Ok(())
+        }
+
+        fn steps(&self) -> [Option<String>; 2] {
+            self.history.labels()
+        }
+
+        fn hold(&mut self, on: bool) {
+            self.history.hold(on);
         }
 
         /// The loop taken round: back by its length as its end comes, so the
@@ -410,12 +461,12 @@ mod views {
         // An effect of it opened takes its place, and gives it back.
         let listed = bench.borrow().clone().filter(|_| on_mixer && section() && beside.is_none());
         let room = if beside.is_some() || listed.is_some() { BESIDE_PX } else { 0 };
-        let foot = if on_mixer { 96 + 36 } else { 96 };
         rsx! {
-            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 {room}px {foot}px 0; overflow:hidden;", Shell {} }
-            if on_mixer {
-                div { style: "position:absolute; left:0; right:{room}px; bottom:96px; height:36px; box-sizing:border-box; padding:0 12px; display:flex; align-items:center; justify-content:flex-end;",
-                    button { "data-mastering": "open", aria_pressed: "{section}", style: "height:28px; padding:0 12px; border:1px solid var(--rule-soft, #3a3a40); border-radius:6px; background:transparent; color:inherit; font-size:13px; cursor:pointer;",
+            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 {room}px {96 + LINE_PX}px 0; overflow:hidden;", Shell {} }
+            div { style: "position:absolute; left:0; right:{room}px; bottom:96px; height:{LINE_PX}px; box-sizing:border-box; padding:0 12px 0 2px; display:flex; gap:12px;",
+                StepsHere { bench: BenchHere(bench.clone()) }
+                if on_mixer {
+                    button { "data-mastering": "open", aria_pressed: "{section}", style: "flex:none; align-self:center; height:28px; padding:0 12px; border:1px solid var(--rule-soft, #3a3a40); border-radius:6px; background:transparent; color:inherit; font-size:13px; cursor:pointer;",
                         onclick: move |_| section.toggle(),
                         if mastered().0 { "Mastering · on" } else { "Mastering" }
                     }
@@ -432,6 +483,60 @@ mod views {
                 div { key: "rig{of.block.0}", style: "position:absolute; inset:0 0 96px; z-index:2;",
                     crate::split::Split { chunk: crate::song_rig_page::chunk(of) }
                 }
+            }
+        }
+    }
+
+    /// Filled once the views are there: compared by reference (a prop).
+    #[derive(Clone)]
+    struct BenchHere(Rc<RefCell<Option<view_shell::Bench>>>);
+
+    impl PartialEq for BenchHere {
+        fn eq(&self, other: &BenchHere) -> bool {
+            Rc::ptr_eq(&self.0, &other.0)
+        }
+    }
+
+    /// The line under the views: the last step made here, and its undo and
+    /// redo, pressed or by key. Built after the views, whose bench it reads.
+    #[component]
+    fn StepsHere(bench: BenchHere) -> Element {
+        let here = use_hook(|| bench.0.borrow().clone());
+        let going = here.clone();
+        let go = use_callback(move |way: HistoryAction| {
+            if let Some(bench) = &going {
+                // A refusal is on the page's line already.
+                let _ = bench.run(Edit::Project(ProjectAction::History(way)));
+            }
+        });
+        crate::browser::use_history_keys(go);
+        let steps = use_memo(move || {
+            let Some(bench) = &here else { return [None, None] };
+            // Each step changes the song.
+            let _ = bench.project.read();
+            bench.steps()
+        });
+        let [back, again] = steps();
+        let press = |id, name, step: &Option<String>, keys: &str, way: HistoryAction| app_frame::steps::Press {
+            id,
+            name,
+            title: step
+                .as_ref()
+                .map_or_else(|| name.to_owned(), |step| format!("{name}: {step} ({keys})")),
+            can: step.is_some(),
+            on_press: EventHandler::new(move |()| go.call(way)),
+        };
+        let presses = vec![
+            press("undo", "Undo", &back, "Ctrl or Cmd+Z", HistoryAction::Undo),
+            press("redo", "Redo", &again, "Shift+Ctrl or Cmd+Z", HistoryAction::Redo),
+        ];
+        rsx! {
+            app_frame::steps::LastStep {
+                words: back.unwrap_or_default(),
+                tone: app_frame::look::DIM,
+                ink: app_frame::look::INK,
+                room: 130,
+                presses,
             }
         }
     }
@@ -477,13 +582,127 @@ mod views {
             source.execute(Edit::Transport(TransportAction::Stop), 0.0).unwrap();
             assert!(!source.shown().playing);
             assert_eq!(source.execute(Edit::Engine(Vec::new()), 0.0), Err(Refusal::NoEngine));
-            let undo = source.execute(Edit::Project(ProjectAction::History(project::HistoryAction::Undo)), 0.0);
-            assert!(undo.is_err() || *told.borrow() == 1, "an edit is the page's and the engine's");
+            source
+                .execute(Edit::Project(ProjectAction::History(HistoryAction::Undo)), 0.0)
+                .unwrap();
+            assert_eq!(*told.borrow(), 0, "nothing to take back is nothing done");
             let track = track::Track::new(track::TrackId(1), "Keys");
             source
                 .execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0)
                 .unwrap();
             assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
+        }
+
+        /// The page's own song, and what the engine and the file were told.
+        fn song_of_one_track() -> (SessionSource, Rc<RefCell<Vec<ProjectAction>>>, Rc<RefCell<ProjectState>>) {
+            let track = track::Track::new(track::TrackId(1), "Keys");
+            let project = ProjectState::default()
+                .apply(&track::TrackAction::AddTrack { track }.into())
+                .unwrap();
+            let (told, kept) = (Rc::<RefCell<Vec<ProjectAction>>>::default(), Rc::new(RefCell::new(project.clone())));
+            let (telling, keeping) = (told.clone(), kept.clone());
+            let played = Played {
+                player: Rc::new(crate::show::ClockPlayer::default()),
+                forward: Some(Rc::new(move |action| telling.borrow_mut().push(action.clone()))),
+                keep: Some(Rc::new(move |_, now| keeping.borrow_mut().clone_from(now))),
+                levels: None,
+                mastering: None,
+            };
+            let song = SongOf {
+                setlist: "s".into(),
+                song: 0,
+            };
+            (SessionSource::new(project, song, played), told, kept)
+        }
+
+        #[test]
+        fn a_step_is_taken_back_and_made_again_in_the_song_its_file_and_its_engine() {
+            use mixer::MixerAction;
+            let (mut source, told, kept) = song_of_one_track();
+            let engine = Rc::new(RefCell::new(source.project().clone()));
+            let id = StripId::Track(track::TrackId(1));
+            let was = source.project().clone();
+            let gain = |source: &SessionSource| source.project().mixer.strip(track::TrackId(1)).gain;
+            let does = |source: &mut SessionSource, action: ProjectAction| {
+                source.execute(Edit::Project(action), 0.0).unwrap();
+                let mut engine = engine.borrow_mut();
+                for action in told.borrow_mut().drain(..) {
+                    *engine = engine.apply(&action).unwrap();
+                }
+                assert_eq!(source.project(), &*engine, "what plays has it");
+                assert_eq!(source.project(), &*kept.borrow(), "and the file");
+            };
+            // A drag is one step.
+            source.hold(true);
+            for gain in [0.8, 0.6, 0.5] {
+                does(&mut source, MixerAction::SetVolume { id, gain }.into());
+            }
+            source.hold(false);
+            does(&mut source, MixerAction::SetMute { id, muted: true }.into());
+            // One whose inverse is worked out from the song before it.
+            let track = track::Track::new(track::TrackId(2), "Bass");
+            does(&mut source, track::TrackAction::AddTrack { track }.into());
+            let done = source.project().clone();
+            assert!(source.steps()[0].is_some() && source.steps()[1].is_none());
+
+            does(&mut source, ProjectAction::History(HistoryAction::Undo));
+            assert_eq!(source.project().tracks.len(), 1);
+            does(&mut source, ProjectAction::History(HistoryAction::Undo));
+            assert_eq!((source.project().mixer.strip(track::TrackId(1)).muted, gain(&source)), (false, 0.5));
+            does(&mut source, ProjectAction::History(HistoryAction::Undo));
+            assert_eq!(source.project(), &was, "the whole drag");
+            assert!(source.steps()[0].is_none());
+            for _ in 0..3 {
+                does(&mut source, ProjectAction::History(HistoryAction::Redo));
+            }
+            assert_eq!(source.project(), &done);
+            assert!(source.steps()[1].is_none());
+            // The page's own edits read again from the file leave its steps.
+            source.read_again(done.clone());
+            assert!(source.steps()[0].is_some());
+            source.read_again(was);
+            assert_eq!(source.steps(), [None, None], "somebody else's song now");
+        }
+
+        #[test]
+        fn the_desktops_keys_go_through_the_undo() {
+            use key_bindings::Modifiers;
+            let keys = view_shell::HistoryKeys::default();
+            let (ctrl, shift, alt) = (
+                Modifiers {
+                    ctrl: true,
+                    ..Modifiers::default()
+                },
+                Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                },
+                Modifiers {
+                    ctrl: true,
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            );
+            let cmd = Modifiers {
+                meta: true,
+                ..Modifiers::default()
+            };
+            for held in [ctrl, cmd] {
+                assert_eq!(keys.of("z", held), Some(HistoryAction::Undo));
+                let held = Modifiers { shift: true, ..held };
+                assert_eq!(keys.of("Z", held), Some(HistoryAction::Redo));
+                // With Caps Lock on, Shift gives the small letter.
+                assert_eq!(keys.of("z", held), Some(HistoryAction::Redo));
+            }
+            for (key, held) in [
+                ("z", Modifiers::default()),
+                ("Z", shift),
+                ("z", alt),
+                ("a", ctrl),
+                ("Control", ctrl),
+            ] {
+                assert_eq!(keys.of(key, held), None, "{key} {held:?}");
+            }
         }
 
         /// Each edit kept: the tracks before it, and after.
@@ -533,6 +752,33 @@ mod views {
             window.in_runtime(|| tab.set(Tab::Session));
             add(&mut window);
             assert_eq!(*tracks.borrow(), [(0, 1), (1, 2)], "the second beside the first");
+        }
+
+        #[test]
+        fn a_step_is_taken_back_on_the_line_under_any_page_of_it() {
+            let tracks = Tracks::default();
+            let page = VirtualDom::new(Page).with_root_context(tracks.clone());
+            let mut tab = page.in_runtime(|| Signal::new_in_scope(Tab::Editor, ScopeId::ROOT));
+            let mut window = headless_window::Headless::new(page.with_root_context(tab), (1440, 900), 0.0);
+            let mut now = 0.0;
+            let mut press = |window: &mut headless_window::Headless, what: &str| {
+                now += 1000.0;
+                window.settle(now);
+                let at = window.middle(what).unwrap_or_else(|| panic!("{what} is there"));
+                window.down(at, now + 1.0);
+                window.up(at, now + 40.0);
+                window.settle(now + 50.0);
+            };
+            let (undo, redo) = ("[data-testid=undo]", "[data-testid=redo]");
+            press(&mut window, undo);
+            assert!(tracks.borrow().is_empty(), "nothing to take back");
+            press(&mut window, "[data-toolbar-widget=NewTrackBelow]");
+            press(&mut window, undo);
+            press(&mut window, redo);
+            window.in_runtime(|| tab.set(Tab::Mixer));
+            press(&mut window, undo);
+            press(&mut window, undo);
+            assert_eq!(*tracks.borrow(), [(0, 1), (1, 0), (0, 1), (1, 0)]);
         }
 
         #[test]
