@@ -8,10 +8,13 @@ use sound_path::{Plays, Strips};
 use strip_fader::{Lanes, Settings, strips};
 use track::TrackId;
 
+/// What `asked` names, from its recordings to the master, as `song` has it
+/// (`listen.trace_sound`, and a window's own copy of the song).
+///
 /// # Errors
 ///
 /// The request's own refusal, and a track that isn't there.
-pub(crate) fn traced(song: &ProjectState, asked: &TraceSound) -> Result<SoundTraced, ListenError> {
+pub fn traced(song: &ProjectState, asked: &TraceSound) -> Result<SoundTraced, ListenError> {
     sound_path::trace(song, &Faders(song), asked)
 }
 
