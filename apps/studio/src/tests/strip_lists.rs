@@ -2050,6 +2050,101 @@ fn the_snapshot_the_mix_is_at_is_marked_and_the_name_field_stays() {
     assert_eq!(studio.borrow().project().mixer.strip(KICK).gain, 1.);
 }
 
+/// A kit edited on two mics, the second mic's clips out of place: listed in
+/// the steps, put back and locked by a press each.
+#[test]
+fn a_kit_out_of_place_is_listed_put_back_and_locked() {
+    use dioxus::prelude::WritableExt as _;
+    use editing::{EditGroup, EditGroupId, EditLanes, GroupTrack, Preset};
+    use item::{Item, ItemId};
+    let (source, edit) = (comping::LaneId(1), comping::LaneId(2));
+    let data = |placed: Option<f64>| {
+        let media = ("source".to_owned(), item::KindValue::Text("mic.wav".into()));
+        let placed = placed.map(|at| (editing::standing::PLACED.to_owned(), item::KindValue::Number(at)));
+        std::iter::once(media).chain(placed).collect::<item::KindData>()
+    };
+    let clip = |track: u64, n: u64, late: f64| Item {
+        lane: Some(edit),
+        offset: n as f64,
+        data: data(Some(0.0)),
+        ..Item::new(ItemId(track * 100 + n), TrackId(track), "audio", n as f64 + late, 1.0)
+    };
+    let recorded = |track: u64| Item {
+        lane: Some(source),
+        data: data(None),
+        ..Item::new(ItemId(track), TrackId(track), "audio", 0.0, 6.0)
+    };
+    let mut kit = EditGroup::new(EditGroupId(1), "Drums", Preset::plain());
+    kit.tracks = [1, 2]
+        .map(|track| GroupTrack {
+            lanes: Some(EditLanes { source, edit }),
+            ..GroupTrack::new(TrackId(track), [])
+        })
+        .to_vec();
+    let items = [1, 2]
+        .map(recorded)
+        .into_iter()
+        .chain((0..6).flat_map(|n| [clip(1, n, 0.0), clip(2, n, 0.02)]));
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare")], []);
+    let lanes = [1, 2].into_iter().flat_map(|track| {
+        [(source, "Recorded"), (edit, "Edit")].map(|(id, name)| {
+            project::ProjectAction::from(project::lanes::LaneAction {
+                owner: project::lanes::Owner::Track(TrackId(track)),
+                action: comping::CompingAction::AddLane {
+                    lane: comping::Lane::new(id, name),
+                    at: None,
+                },
+            })
+        })
+    });
+    let made: Vec<_> = lanes.chain(items.map(|item| item::ItemAction::AddItem { item }.into())).collect();
+    let mut song = song.apply_all(&made).expect("the kit");
+    song.editing = editing::Editing::from_groups([kit]);
+    let (mut room, studio, mut window, screen) = shown_over(song, (1280, 800), "Edit");
+    studio.borrow_mut().set_recorder(room.engine.clone());
+    window.in_runtime(|| {
+        let mut steps = screen.status.steps_open;
+        steps.set(true);
+    });
+    settle(&mut window, 200.);
+    let there = |window: &headless_window::Headless, what: &str| window.find(&format!("[data-testid={what}]")).is_some();
+    assert!(there(&window, "kit-1") && there(&window, "kit-moved-1-0") && !there(&window, "kit-moved-1-1"));
+    if let Some(folder) = std::env::var_os("STUDIO_SHOTS") {
+        let to = std::path::Path::new(&folder).join("kits.png");
+        headless_window::write_png(&to, &window.pixels()).expect("a picture");
+    }
+    let clip_at = || studio.borrow().project().items.get(ItemId(203)).map(|item| item.position);
+    // The engine works it out on a thread of its own; answers come between frames.
+    let mut until = |window: &mut headless_window::Headless, from: f64, what: &str, done: &dyn Fn(&headless_window::Headless) -> bool| {
+        let mut at = from;
+        for _ in 0..500 {
+            if done(window) {
+                return settle(window, at);
+            }
+            std::thread::park_timeout(std::time::Duration::from_millis(5));
+            room.pump();
+            at += 20.;
+            window.in_runtime(|| screen.tick());
+            settle(window, at);
+        }
+        panic!("{what}");
+    };
+    click(&mut window, "[data-testid=kit-back-1-0]", 250.);
+    until(&mut window, 400., "put back", &|window| {
+        clip_at() == Some(3.0) && there(window, "kit-1") && !there(window, "kit-moved-1-0")
+    });
+    let locked = |n: u64| {
+        studio
+            .borrow()
+            .project()
+            .tracks
+            .get(TrackId(n))
+            .is_some_and(|track| track.edit_locked)
+    };
+    click(&mut window, "[data-testid=kit-lock-1]", 20_000.);
+    until(&mut window, 20_100., "locked", &|_| locked(1) && locked(2));
+}
+
 /// What was opened over the panels goes first, wherever the focus is: what's
 /// picked under it stays picked.
 #[test]

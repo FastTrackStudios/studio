@@ -1390,7 +1390,7 @@ impl Studio {
     }
 
     /// Whoever is here whose copy writes as `peer`.
-    fn name_of(&self, peer: u64) -> Option<String> {
+    pub(crate) fn name_of(&self, peer: u64) -> Option<String> {
         let session = self.host.session();
         let device = session.devices().iter().find(|device| device.author.peer() == peer)?;
         Some(session.person(device.author.person)?.name.clone())

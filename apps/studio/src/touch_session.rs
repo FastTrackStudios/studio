@@ -286,6 +286,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         keyboard: Some(use_callback(move |()| keyboard.toggle())),
         show: opens(Showing::Page),
         show_buttons: opens(Showing::Buttons),
+        kits: Some(rsx! { crate::in_place::Kits { tall: true } }),
     };
     drop(steps);
     let beside = launcher.at.read().beside_session();
@@ -365,6 +366,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                     div { style: "padding:0 12px 4px", crate::people_here::PeopleHere {} }
                 }),
                 under: rsx! { crate::machines::Elsewhere { always: false } },
+                said: rsx! { crate::in_place::JustMoved { tall: true } },
             }
             BrowserSheet {}
         }

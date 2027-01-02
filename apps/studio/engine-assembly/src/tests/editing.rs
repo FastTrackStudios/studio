@@ -233,7 +233,9 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit_read.note_map" | "edit_read.settings" | "edit_read.detect_settings" | "edit_read.zones" | "edit_read.change_list" => {
             json!({})
         }
-        "edit_read.no_hit" => json!({}),
+        "edit_read.no_hit" | "edit_read.moved_clips" | "edit.put_back" => json!({}),
+        // Let go again: what comes after edits the kit.
+        "edit.lock_in_place" => json!({"locked": false}),
         "edit_read.explain" => json!({"id": kick}),
         "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),
         "edit_read.compare" => json!({"class": "Kick"}),
@@ -373,6 +375,69 @@ fn a_hit_deleted_takes_the_note_written_from_it_away() {
     let delete = ProjectAction::Editing(editing::EditingAction::RemoveEditEvents { id: GROUP, ids });
     engine.execute(EngineAction::Project(delete)).expect("deleted");
     assert_eq!(notes(), written - 1);
+}
+
+/// A kit quantized, then moved by a stray drag: what moved is listed, put
+/// back exactly in one step, and nothing moves it once it's locked in place.
+#[test]
+fn a_kit_moved_after_its_edit_is_found_put_back_and_locked() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = prepared(dir.path());
+    let quantize = || json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}});
+    run(&engine, "edit.quantize_events", quantize()).expect("quantize");
+    let moved = || -> editing::MovedClips {
+        let answer = run(&engine, "edit_read.moved_clips", json!({})).expect("read").expect("an answer");
+        match serde_json::from_value(answer).expect("its answer") {
+            editing::EditAnswer::MovedClips(moved) => moved,
+            other => panic!("{other:?}"),
+        }
+    };
+    let now = moved();
+    assert!(now.known > 10 && now.count == 0, "{now:?}");
+    let before = engine.project.state();
+    let edited = song(&engine);
+    let group = edited.editing.group(GROUP).expect("the kit").clone();
+    let drag: Vec<ProjectAction> = group
+        .tracks
+        .iter()
+        .flat_map(|track| edited.edit_items(track))
+        .filter(|item| item.position > 1.0)
+        .map(|item| {
+            ItemAction::MoveItem {
+                id: item.id,
+                track: item.track,
+                position: item.position - 0.262,
+            }
+            .into()
+        })
+        .collect();
+    engine.project.execute_all(drag.clone()).expect("dragged");
+    let after = moved();
+    assert_eq!(after.count as usize, drag.len());
+    assert!(
+        after.runs.len() == 1 && (after.runs[0].by_ms + 262.0).abs() < 0.01,
+        "{:?}",
+        after.runs
+    );
+    run(&engine, "edit.put_back", json!({})).expect("put back");
+    let back = engine.project.state();
+    for item in before.items.all() {
+        let there = back.items.get(item.id).expect("the clip");
+        assert!((there.position - item.position).abs() < 1e-9, "{} at {}", item.id.0, there.position);
+    }
+    assert_eq!(moved().count, 0);
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(project::HistoryAction::Undo)))
+        .expect("undone");
+    assert_eq!(moved().count as usize, drag.len(), "one step");
+    run(&engine, "edit.put_back", json!({})).expect("put back again");
+
+    run(&engine, "edit.lock_in_place", json!({})).expect("locked");
+    assert!(moved().locked);
+    engine.project.execute_all(drag.clone()).expect_err("nothing drags it now");
+    run(&engine, "edit.quantize_events", json!({"settings": {"strength": 0.2}})).expect_err("nor does an edit");
+    run(&engine, "edit.lock_in_place", json!({"locked": false})).expect("let go");
+    engine.project.execute_all(drag).expect("it moves again");
 }
 
 /// A slice turned down and tuned by hand, then its hit moved: the slice cut

@@ -3138,6 +3138,10 @@ pub fn ArrangementView(
             ),
             pages: look.pages.clone(),
         }),
+        edited: {
+            let groups = project.editing.groups().iter().flat_map(|group| &group.tracks);
+            std::rc::Rc::new(groups.filter(|track| track.lanes.is_some()).map(|track| track.track).collect())
+        },
         pointing: pointing.clone(),
         drop_it: {
             let (tools, geometry, scene) = (tools.clone(), drawn_geometry.clone(), scene.clone());
