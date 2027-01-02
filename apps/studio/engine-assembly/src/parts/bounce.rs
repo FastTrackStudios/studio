@@ -134,7 +134,11 @@ impl Engine {
                 // already, so taken now too. Not read: asked again, and why
                 // said, when its turn comes.
                 let folder = found.as_ref().ok()?;
-                let is_edited = self.session.songs_edited().iter().any(|edited| crate::parts::songs::same(edited, folder));
+                let is_edited = self
+                    .session
+                    .songs_edited()
+                    .iter()
+                    .any(|edited| crate::parts::songs::same(edited, folder));
                 is_edited.then(|| mixdown.song_in(folder).ok()).flatten()
             });
 

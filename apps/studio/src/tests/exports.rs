@@ -198,7 +198,12 @@ impl Desk {
         let samples = hound::WavReader::open(&report.songs[0].files[0].path)
             .expect("the file")
             .into_samples::<f32>();
-        samples.skip(48_000).step_by(2).map(|sample| sample.expect("a sample")).next().expect("a level")
+        samples
+            .skip(48_000)
+            .step_by(2)
+            .map(|sample| sample.expect("a sample"))
+            .next()
+            .expect("a level")
     }
 }
 
@@ -229,7 +234,10 @@ fn an_export_has_what_was_on_as_it_started_though_its_undone_at_once() {
         desk.export();
         is(desk.exported(), LEVEL, "taken back");
         let songs = desk.report(|_| false).songs;
-        assert!(songs[0].revision.is_some() && songs[0].edited_since, "a window's edits are no step: {songs:?}");
+        assert!(
+            songs[0].revision.is_some() && songs[0].edited_since,
+            "a window's edits are no step: {songs:?}"
+        );
     }
 }
 

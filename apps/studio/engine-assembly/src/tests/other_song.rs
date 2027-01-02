@@ -374,13 +374,18 @@ fn an_exported_song_is_as_it_was_at_the_step_the_report_names() {
     let report = engine.bounces.read(None).unwrap();
     assert_eq!(report.phase, render::BouncePhase::Finished, "{report:?}");
     let level = |song: usize| -> f32 {
-        let mut samples = hound::WavReader::open(&report.songs[song].files[0].path).unwrap().into_samples::<f32>();
+        let mut samples = hound::WavReader::open(&report.songs[song].files[0].path)
+            .unwrap()
+            .into_samples::<f32>();
         samples.nth(RATE as usize / 2).unwrap().unwrap()
     };
     // Song 2 holds twice song 1's level, whose fader was at half.
     assert!((level(0) / level(1) - 4.0).abs() < 0.01, "{} {}", level(0), level(1));
     assert!(asked_at.revision > 0 && !asked_at.edited_since, "{asked_at:?}");
-    assert_eq!((report.songs[1].revision, report.songs[1].edited_since), (Some(asked_at.revision), false));
+    assert_eq!(
+        (report.songs[1].revision, report.songs[1].edited_since),
+        (Some(asked_at.revision), false)
+    );
 }
 
 /// A solo left on and a scrap past `=END` are no part of a bounce, and stay
