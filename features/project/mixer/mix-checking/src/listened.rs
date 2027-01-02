@@ -1,11 +1,11 @@
 //! What only listening tells: a track its own effects let nothing of
 //! through, and tracks of one folder that take from each other.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use effect_chains::Owner;
 use project::ProjectState;
-use render::{Heard, Point, Tap};
+use render::{Mixdown, Point, Span, Tap};
 use routing::Destination;
 use track::TrackId;
 
@@ -76,14 +76,42 @@ fn folders(project: &ProjectState) -> Vec<(TrackId, Vec<TrackId>)> {
     found
 }
 
-/// What `heard` ([`points`] of this song, listened to) tells.
+/// How loud each point was, RMS in dBFS.
+pub type Levels = BTreeMap<Point, f64>;
+
+/// What's read at a time, frames: a quarter of a second of every point is all
+/// that's ever held.
+const READ: u64 = 12_000;
+
+/// How loud each of `points` is over `span`, in one pass of the mix however
+/// many they are.
+///
+/// # Errors
+/// This mix can't be heard at those points in one pass.
+pub fn levels(mix: &dyn Mixdown, points: Vec<Point>, span: Span) -> Result<Levels, String> {
+    let frames = (span.seconds() * f64::from(mix.rate())).round() as u64;
+    let mut mixing = mix.start_tapped(&points, false, span.from, span.to, READ as usize)?;
+    let mut power = vec![0.0; points.len()];
+    let mut played = Vec::new();
+    let mut left = frames;
+    while left > 0 {
+        let now = left.min(READ);
+        played.clear();
+        mixing.render(now, &mut played)?;
+        for (sum, heard) in power.iter_mut().zip(mixing.tapped(now as usize)) {
+            *sum += heard.iter().map(|sample| f64::from(*sample).powi(2)).sum::<f64>();
+        }
+        left -= now;
+    }
+    let rms = |sum: f64| (10.0 * (sum / (2.0 * frames.max(1) as f64)).log10()).max(render::SILENCE);
+    Ok(points.into_iter().zip(power.into_iter().map(rms)).collect())
+}
+
+/// What `levels` ([`points`] of this song, listened to over `span`) tell.
 #[must_use]
-pub fn heard(project: &ProjectState, heard: &Heard) -> Vec<Finding> {
-    let rms = |track: TrackId, at: Tap| {
-        let point = Point { track, at };
-        heard.points.iter().find(|one| one.point == point).map(|one| one.figures.rms_dbfs)
-    };
-    let stretch = format!("{} to {}", clock(heard.span.from), clock(heard.span.to));
+pub fn heard(project: &ProjectState, span: Span, levels: &Levels) -> Vec<Finding> {
+    let rms = |track: TrackId, at: Tap| levels.get(&Point { track, at }).copied();
+    let stretch = format!("{} to {}", clock(span.from), clock(span.to));
     let mut found = Vec::new();
     for track in through_effects(project) {
         let (Some(before), Some(after)) = (rms(track, Tap::PreFx), rms(track, Tap::PostFx)) else {

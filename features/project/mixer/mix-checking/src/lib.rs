@@ -7,11 +7,12 @@
 //! A false alarm costs more than a miss, so each rule asks for what is sure:
 //! it names its evidence, and leaves out what's commonly done on purpose (a
 //! parallel bus with effects on it, a moving envelope, a track muted by an
-//! automation that also lets it through). What is meant all the same is marked
-//! so, and stays quiet.
+//! automation that also lets it through). Where only a person can know whether
+//! it's meant, it asks. What is meant is marked so, and stays quiet.
 #![forbid(unsafe_code)]
 
 mod effects;
+mod kits;
 mod levels;
 mod listened;
 mod ways;
@@ -24,7 +25,8 @@ use serde::{Deserialize, Serialize};
 use signal::Block;
 use track::TrackId;
 
-pub use listened::{heard, points};
+pub use kits::{Drum, Kits, Mic};
+pub use listened::{Levels, heard, levels, points};
 
 /// The settings of one of our own effects and what each is at; none for a
 /// hosted plug-in, or a whole chain.
@@ -46,7 +48,7 @@ pub enum Kind {
     Doubled,
     /// Tracks of one folder that take from each other.
     Cancelling,
-    /// A kit's sample output away from its preset's balance.
+    /// A sampled drum's mics away from the balance of the kit it came from.
     SampleLevel,
     /// An effect's key that does nothing.
     Key,
@@ -97,6 +99,9 @@ pub struct Report {
     pub intended: usize,
     /// What wasn't looked at, and how to have it.
     pub not_checked: Vec<String>,
+    /// What can't be told, and what was left out as set aside ([`notes`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 impl Report {
@@ -125,6 +130,7 @@ impl Report {
             findings,
             intended,
             not_checked,
+            notes: Vec::new(),
         }
     }
 }
@@ -208,13 +214,23 @@ fn db(gain: f64) -> f64 {
     20.0 * gain.abs().max(1e-10).log10()
 }
 
-/// What's found in the song alone.
+/// What's found in the song alone, its samplers' drums read by [`Kits`].
 #[must_use]
-pub fn check(project: &ProjectState, settings: Settings<'_>) -> Vec<Finding> {
+pub fn check(project: &ProjectState, settings: Settings<'_>, kits: &Kits) -> Vec<Finding> {
     let mut found = ways::check(project);
+    found.extend(kits::check(project, kits));
     found.extend(levels::check(project));
     found.extend(effects::check(project, settings));
     found
+}
+
+/// What isn't listed and why: drums whose kit nobody can tell, and audio that
+/// isn't heard on tracks named as set aside.
+#[must_use]
+pub fn notes(project: &ProjectState, kits: &Kits) -> Vec<String> {
+    let mut notes = kits::unknown(project, kits);
+    notes.extend(ways::aside(project));
+    notes
 }
 
 #[cfg(test)]

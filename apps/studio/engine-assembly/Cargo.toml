@@ -11,6 +11,8 @@ kind = "assembly"
 
 [dependencies]
 sample-stream = { workspace = true, features = ["engine-core"] }
+# Which kit a drum is of, and how loud that plays its mics (the mix check).
+sampler-bank.workspace = true
 limiter-engine.workspace = true
 limiter.workspace = true
 comp.workspace = true
@@ -400,7 +402,6 @@ note-effects-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
-sampler-bank.workspace = true
 # A kit of layered sounds, on a pack made here (tests/kit.rs).
 sound-layers.workspace = true
 sound-layers-engine.workspace = true

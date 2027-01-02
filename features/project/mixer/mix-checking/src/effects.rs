@@ -75,6 +75,10 @@ fn bypassed(project: &ProjectState, owned: &OwnedChain) -> Option<Finding> {
         .filter(|(block, off)| *off && !stood_in.contains(&block.id.as_str()) && !is_moved(project, block))
         .map(|(block, _)| block)
         .collect();
+    // A whole chain on the master put by: a mastering chain while mixing.
+    if owned.owner == Owner::Master && off.len() == blocks(owned).count() {
+        return None;
+    }
     (!off.is_empty()).then(|| {
         let whose = owner_name(project, owned.owner);
         let names: Vec<String> = off.iter().map(|block| called(block)).collect();
@@ -84,7 +88,12 @@ fn bypassed(project: &ProjectState, owned: &OwnedChain) -> Option<Finding> {
             kind: Kind::BypassedEffects,
             tracks: owner_tracks(project, owned.owner),
             slot: off.first().filter(|_| off.len() == 1).and_then(|block| slot(block)),
-            what: format!("{whose} has {}: {}", counted(off.len(), "bypassed effect"), listed(&names)),
+            what: format!(
+                "{whose} has {}: {}. {}",
+                counted(off.len(), "bypassed effect"),
+                listed(&names),
+                if off.len() == 1 { "Is it left over?" } else { "Are they left over?" }
+            ),
             why: "They're off, so nothing of them is heard; they only hide which effects are at work. Nothing is taken out for you: keep what you may come back to.".into(),
             fix: None,
             intended: false,

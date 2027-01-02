@@ -1,22 +1,17 @@
 //! Levels that aren't where they appear: a fader or a pan its automation
-//! holds elsewhere from start to end, and a kit's sample outputs away from
-//! the balance their preset plays.
+//! holds elsewhere from start to end.
 
 use automation::{Mode, Target};
-use effect_chains::Owner;
 use parameters::{Address, Holder, strip};
 use project::ProjectState;
-use routing::{Destination, Send};
 use track::TrackId;
 
-use crate::{Finding, Kind, db, listed, name, ways::carries};
+use crate::{Finding, Kind, db, name};
 
 /// Less than this from where it appears, dB, isn't worth a line.
 const AWAY_DB: f64 = 0.5;
 /// A pan moved by less, −1 to 1, isn't heard.
 const AWAY_PAN: f64 = 0.05;
-/// How far a sample output is from its preset before it's said, dB.
-const SAMPLE_AWAY_DB: f64 = 6.0;
 
 /// The one value the envelope at `target` plays from start to end; none when
 /// it has none that plays, or one that moves.
@@ -50,7 +45,6 @@ pub(crate) fn check(project: &ProjectState) -> Vec<Finding> {
         ));
         found.extend(pan(project, track.id, &called));
     }
-    found.extend(samples(project));
     found
 }
 
@@ -111,67 +105,4 @@ fn pan(project: &ProjectState, track: TrackId, called: &str) -> Option<Finding> 
         fix: None,
         intended: false,
     })
-}
-
-/// Each sampler playing a kit's preset onto tracks of its own: all its
-/// outputs at one gain are the balance the preset plays, so each is read
-/// against the first.
-fn samples(project: &ProjectState) -> Vec<Finding> {
-    let mut found = Vec::new();
-    for owned in project.effects.chains() {
-        let Owner::Track(track) = owned.owner else { continue };
-        let blocks = owned
-            .chain
-            .lanes
-            .iter()
-            .flat_map(|layer| layer.blocks.iter().map(move |block| (layer, block)));
-        let preset = blocks
-            .filter(|(layer, block)| block.kind.processor().id == "sampler" && !owned.chain.is_block_off(layer, block))
-            .find_map(|(_, block)| block.state.as_deref()?.strip_suffix(".signalpreset"));
-        let Some(preset) = preset else { continue };
-        let preset = preset.rsplit(['/', '\\']).next().unwrap_or(preset);
-        let mut outputs: Vec<(u32, TrackId, f64)> = project
-            .routing
-            .sends_from(track)
-            .filter(|send| carries(project, send))
-            .filter_map(|send| output(project, send))
-            .collect();
-        outputs.sort_by_key(|(start, ..)| *start);
-        let Some((_, against, first)) = outputs.first().copied() else {
-            continue;
-        };
-        let away: Vec<(TrackId, f64)> = outputs[1..]
-            .iter()
-            .map(|(_, to, level)| (*to, level - first))
-            .filter(|(_, apart)| apart.abs() >= SAMPLE_AWAY_DB - 0.05)
-            .collect();
-        if away.is_empty() {
-            continue;
-        }
-        let each: Vec<String> = away
-            .iter()
-            .map(|(to, apart)| format!("{} {apart:+.1} dB", name(project, *to)))
-            .collect();
-        found.push(Finding {
-            key: format!("sample_level:{}", track.0),
-            kind: Kind::SampleLevel,
-            tracks: core::iter::once(track).chain(away.iter().map(|(to, _)| *to)).collect(),
-            slot: None,
-            what: format!("{} plays samples away from their preset's balance: {}", name(project, track), listed(&each)),
-            why: format!(
-                "The preset {preset} plays its microphones in balance with every output at one level. Read with each send and the fader it arrives at, these are that far from {}, the first output.",
-                name(project, against)
-            ),
-            fix: None,
-            intended: false,
-        });
-    }
-    found
-}
-
-/// Which output `send` takes, where it goes, and how loud it arrives there.
-fn output(project: &ProjectState, send: &Send) -> Option<(u32, TrackId, f64)> {
-    let Destination::Track { track, .. } = send.to else { return None };
-    let gain = project.mixer.strip(track).gain;
-    (gain > 0.0).then(|| (send.audio.map_or(0, |channels| channels.start), track, db(send.gain) + db(gain)))
 }

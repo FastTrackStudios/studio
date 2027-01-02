@@ -6,7 +6,7 @@ use curve::Point as At;
 use effect_chains::EffectsAction;
 use item::ItemId;
 use mixer::MixerAction;
-use render::{Bands, Figures, Heard, HowRendered, Point, PointHeard, Span, Tap};
+use render::{Point, Span, Tap};
 use routing::{Channels, Destination, RoutingAction, Send, SendId};
 use script_state::ScriptStateAction;
 use signal::ChainAction;
@@ -74,7 +74,7 @@ fn settings(block: &Block) -> Option<Vec<(parameters::Parameter, f64)>> {
 }
 
 fn found(song: &ProjectState) -> Vec<Finding> {
-    Report::of(song, check(song, &settings), &BTreeSet::new(), false, false).findings
+    Report::of(song, check(song, &settings, &Kits::new()), &BTreeSet::new(), false, false).findings
 }
 
 /// What's said of `song`, and nothing else.
@@ -126,7 +126,7 @@ fn audio_that_isnt_heard_says_what_stops_it() {
     let one = &found(&muted)[0];
     assert_eq!(
         (one.kind, one.what.as_str(), one.tracks.as_slice()),
-        (Kind::NotHeard, "Kick isn't heard: it is muted", &[KICK][..])
+        (Kind::NotHeard, "Kick isn't heard: it is muted. Is that meant?", &[KICK][..])
     );
     let fix = one.fix.as_ref().expect("one press");
     assert_eq!(fix.does, "Unmute Kick");
@@ -141,14 +141,20 @@ fn audio_that_isnt_heard_says_what_stops_it() {
         }
         .into()],
     );
-    assert_eq!(says(&down), ["Snare isn't heard: it has its fader all the way down"]);
+    assert_eq!(
+        says(&down),
+        ["Snare isn't heard: it has its fader all the way down. Is that meant?"]
+    );
     assert!(found(&down)[0].fix.is_none(), "how loud it should be nobody here knows");
 
     let cut = with(&song(), [RoutingAction::SetParentSend { track: ROOM, on: false }.into()]);
     assert!(says(&cut)[0].starts_with("Room isn't heard: it has no way out"), "{:?}", says(&cut));
 
     let held = rides(&song(), Target::Mute(KICK), &[1.0, 1.0]);
-    assert_eq!(says(&held), ["Kick isn't heard: it is muted by its automation from start to end"]);
+    assert_eq!(
+        says(&held),
+        ["Kick isn't heard: it is muted by its automation from start to end. Is that meant?"]
+    );
     // One that opens somewhere is an arrangement, not a fault.
     assert_eq!(says(&rides(&song(), Target::Mute(KICK), &[1.0, 0.0])), Vec::<String>::new());
 }
@@ -156,7 +162,7 @@ fn audio_that_isnt_heard_says_what_stops_it() {
 #[test]
 fn a_muted_folder_is_one_line_for_all_in_it() {
     let all = says(&with(&song(), [mute(DRUMS)]));
-    assert_eq!(all, ["3 tracks aren't heard, as Drums is muted: Kick, Snare, Room"]);
+    assert_eq!(all, ["3 tracks aren't heard, as Drums is muted: Kick, Snare, Room. Is that meant?"]);
 }
 
 #[test]
@@ -233,23 +239,127 @@ fn one_recording_on_two_tracks_is_said_when_nothing_tells_them_apart() {
     );
 }
 
-#[test]
-fn samples_away_from_their_presets_balance_are_said() {
-    let sampler = Block {
-        state: Some("/kits/Made Up.signalpreset".into()),
-        ..Block::signal("50", "sampler")
-    };
+/// A sampler on the kick's track with one drum, its close mic on output 1
+/// into the snare's track and its room on output 2 into the room's.
+fn sampled(room_plays: f64, room_arrives: f64, kit: Result<f64, &str>) -> (ProjectState, Kits) {
     let output = |id: u64, n: u32, to, gain| Send {
         audio: Some(Channels { start: 2 * n, count: 2 }),
         gain,
         ..send(id, KICK, to)
     };
-    let off = [RoutingAction::SetParentSend { track: KICK, on: false }.into()];
-    let kit = with(&effect(&song(), KICK, sampler), off);
-    let even = with(&kit, [sent(output(1, 0, SNARE, 1.0)), sent(output(2, 1, ROOM, 0.8))]);
-    assert_eq!(says(&even), Vec::<String>::new(), "a person's own balance");
-    let raised = with(&kit, [sent(output(1, 0, SNARE, 1.0)), sent(output(2, 1, ROOM, 2.0))]);
-    assert_eq!(says(&raised), ["Kick plays samples away from their preset's balance: Room +6.0 dB"]);
+    let song = with(
+        &effect(&song(), KICK, Block::signal("50", "sampler")),
+        [
+            RoutingAction::SetParentSend { track: KICK, on: false }.into(),
+            sent(output(1, 0, SNARE, 0.5)),
+            sent(output(2, 1, ROOM, room_arrives)),
+        ],
+    );
+    let mic = |port: &str, output, plays| Mic {
+        port: port.into(),
+        output,
+        plays,
+    };
+    let drum = Drum {
+        name: "Tom".into(),
+        mics: vec![mic("close", 1, 1.0), mic("room", 2, room_plays)],
+        kit: kit
+            .map(|room| ("Made Up".into(), [("close".into(), 0.8), ("room".into(), room)].into()))
+            .map_err(str::to_owned),
+    };
+    (song, [("50".to_owned(), vec![drum])].into())
+}
+
+fn of_kits((song, kits): &(ProjectState, Kits)) -> Vec<String> {
+    check(song, &settings, kits).into_iter().map(|one| one.what).collect()
+}
+
+#[test]
+fn a_drums_mics_are_read_against_the_kit_it_came_from() {
+    // The kit has the room 12 dB under the close mic; here they're alike.
+    let unity = sampled(1.0, 0.5, Ok(0.2));
+    assert_eq!(
+        of_kits(&unity),
+        ["Tom on Kick isn't balanced as its kit has it: room +12.0 dB. Is that meant?"]
+    );
+    let found = check(&unity.0, &settings, &unity.1);
+    assert_eq!(found[0].tracks, [KICK, ROOM]);
+    assert!(found[0].why.contains("Made Up") && found[0].why.contains("close mic"));
+    // At the kit's level by the preset, by the send, or near it: fine.
+    for right in [
+        sampled(0.25, 0.5, Ok(0.2)),
+        sampled(1.0, 0.125, Ok(0.2)),
+        sampled(1.0, 0.2, Ok(0.2)),
+    ] {
+        assert_eq!(of_kits(&right), Vec::<String>::new());
+    }
+    // A mic left out is a choice; one the kit keeps off isn't there by it.
+    assert_eq!(of_kits(&sampled(0.0, 0.5, Ok(0.2))), Vec::<String>::new());
+    assert!(of_kits(&sampled(1.0, 0.5, Ok(0.0)))[0].contains("room is heard and is off in the kit"));
+}
+
+#[test]
+fn a_drum_of_an_unknown_kit_is_a_note_and_not_a_finding() {
+    let unknown = sampled(1.0, 0.5, Err("2 kits have it, at different levels"));
+    assert_eq!(of_kits(&unknown), Vec::<String>::new());
+    let notes = notes(&unknown.0, &unknown.1);
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].starts_with("Can't tell which kit") && notes[0].contains("Tom (2 kits have it"),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn what_is_named_as_set_aside_is_a_note_and_not_a_finding() {
+    let named = |name: &str| {
+        with(
+            &song(),
+            [
+                mute(KICK),
+                track::TrackAction::RenameTrack {
+                    id: KICK,
+                    name: name.into(),
+                }
+                .into(),
+            ],
+        )
+    };
+    for name in ["Kick alt", "Reference", "Kick (old)", "Bass DI"] {
+        let song = named(name);
+        assert_eq!(says(&song), Vec::<String>::new(), "{name}");
+        assert!(notes(&song, &Kits::new())[0].ends_with(name), "{name}");
+    }
+    assert_eq!(says(&named("Alto")).len(), 1, "only as a word");
+    assert!(notes(&song(), &Kits::new()).is_empty());
+}
+
+#[test]
+fn a_master_chain_put_by_as_a_whole_is_meant() {
+    let master = |blocks: &[(&str, bool)]| {
+        let add = |(id, bypass): &(&str, bool)| {
+            let block = Block {
+                bypass: *bypass,
+                ..Block::signal(*id, "comp")
+            };
+            let action = ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block,
+                at: None,
+            };
+            EffectsAction {
+                owner: Owner::Master,
+                action,
+            }
+            .into()
+        };
+        says(&with(&song(), blocks.iter().map(add)))
+    };
+    assert_eq!(master(&[("50", true), ("51", true)]), Vec::<String>::new());
+    assert_eq!(
+        master(&[("50", true), ("51", false)]),
+        ["The master has 1 bypassed effect: comp. Is it left over?"]
+    );
 }
 
 #[test]
@@ -301,7 +411,7 @@ fn bypassed_effects_are_one_line_a_track_and_nothing_takes_them_out() {
     let two = effect(&effect(&song(), KICK, off("50", "eq")), KICK, off("51", "comp"));
     let all = found(&two);
     assert_eq!(all.len(), 1);
-    assert_eq!(all[0].what, "Kick has 2 bypassed effects: eq, comp");
+    assert_eq!(all[0].what, "Kick has 2 bypassed effects: eq, comp. Are they left over?");
     assert!(all[0].fix.is_none());
 }
 
@@ -347,7 +457,7 @@ fn one_marked_as_meant_stays_quiet() {
         value: "intended".into(),
     };
     let marked = with(&muted, [mark.into()]);
-    let all = check(&marked, &settings);
+    let all = check(&marked, &settings, &Kits::new());
     let report = Report::of(&marked, all.clone(), &BTreeSet::new(), false, false);
     assert_eq!((report.findings.len(), report.intended), (1, 1));
     assert_eq!(Report::of(&marked, all.clone(), &BTreeSet::new(), true, false).findings.len(), 2);
@@ -366,31 +476,15 @@ fn solo_left_on_is_said_first() {
 /// What `levels` (RMS, dBFS) at each point comes to.
 fn listened(song: &ProjectState, levels: &[(TrackId, Tap, f64)]) -> Vec<Finding> {
     let asked = points(song, &BTreeSet::new());
-    let points = levels.iter().map(|(track, at, rms)| {
+    let levels = levels.iter().map(|(track, at, rms)| {
         let point = Point {
             track: *track,
             at: at.clone(),
         };
         assert!(asked.contains(&point), "{point:?} isn't asked for");
-        PointHeard {
-            point,
-            figures: Figures {
-                rms_dbfs: *rms,
-                ..Figures::silent(Bands::default())
-            },
-            dynamics: Vec::new(),
-            latency: 0,
-        }
+        (point, *rms)
     });
-    heard(
-        song,
-        &Heard {
-            span: Span { from: 30.0, to: 50.0 },
-            bands_hz: Vec::new(),
-            points: points.collect(),
-            rendered: HowRendered::default(),
-        },
-    )
+    heard(song, Span { from: 30.0, to: 50.0 }, &levels.collect())
 }
 
 #[test]

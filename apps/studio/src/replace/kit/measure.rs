@@ -171,20 +171,13 @@ pub(super) fn fit(mic: &[f32], at: usize, sample: &[f32]) -> Option<(f64, bool, 
     best
 }
 
-pub(super) fn pair(target: &str) -> Option<u32> {
-    match target {
-        "master" => Some(1),
-        s => s.strip_prefix("main")?.parse().ok().filter(|v| (2..=16).contains(v)),
-    }
-}
-
 pub(super) fn suggest(song: &ProjectState, group: &EditGroup, preset: &sampler_bank::PresetSpec) -> Vec<Route> {
     let mut pairs: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
     if preset.routing.is_empty() {
         pairs.insert(1, vec![]);
     }
     for edge in &preset.routing {
-        if let Some(output) = pair(&edge.to) {
+        if let Some(output) = sampler_bank::levels::output(&edge.to) {
             pairs.entry(output).or_default().push(&edge.from);
         }
     }

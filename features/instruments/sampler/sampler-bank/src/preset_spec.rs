@@ -97,6 +97,10 @@ pub struct PresetEngineRef {
     pub id: String,
     /// Path to the `.signalengine`, relative to the Preset file.
     pub engine: String,
+    /// The preset this drum was taken from, by its path: what its mics'
+    /// levels are read against. Written only in a song's own preset.
+    #[facet(default, skip_serializing_if = String::is_empty)]
+    pub kit: String,
     /// Optional transpose applied to all incoming notes for this engine.
     #[facet(default)]
     pub transpose: i8,
