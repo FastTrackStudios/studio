@@ -36,7 +36,7 @@
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex, PoisonError, mpsc},
     time::{Duration, Instant},
@@ -1047,6 +1047,7 @@ fn runs_apart(action: &actions::Action) -> bool {
             | Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
             | Action::GainStaging(_)
             | Action::Edit(_)
+            | Action::EffectSettings(_)
             | Action::EditRead(_)
             | Action::Arrange(_)
             | Action::ArrangeRead(_)
@@ -1131,6 +1132,7 @@ impl Host {
             let edits = matches!(
                 request.action,
                 actions::Action::Edit(_)
+                    | actions::Action::EffectSettings(_)
                     | actions::Action::Arrange(_)
                     | actions::Action::GainStaging(_)
                     | actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
@@ -1400,7 +1402,19 @@ impl agent_socket::Host for Host {
         } else {
             return Err("Window unavailable".into());
         };
-        let (plan, label) = if let Some(kit) = args.get("kit") {
+        let folder = self.engine.session_folder();
+        if let Some(asked) = args.get("suggest_drums") {
+            let (found, heard) = crate::replace::kit::suggest::closest(&before, asked, &folder.unwrap_or_default())?;
+            return Ok(json!({"closest": found, "heard": heard}));
+        }
+        // One action: applied at once, unless only a preview was asked for.
+        let mut at_once = false;
+        let (plan, label) = if let Some(asked) = args.get("swap_drums") {
+            let (plan, preview) =
+                crate::replace::kit::swap::plan(&before, asked, folder.as_deref().unwrap_or(Path::new("")), folder.is_some())?;
+            at_once = !preview;
+            (plan, "Swap drum samples")
+        } else if let Some(kit) = args.get("kit") {
             (
                 crate::replace::kit::build(&before, kit, &self.engine.session_folder().unwrap_or_default())?,
                 "Kit on the hits",
@@ -1416,8 +1430,8 @@ impl agent_socket::Host for Host {
             (crate::replace::plan(&self.engine, &before, &choice)?, "Replace inserts")
         };
         let mut report = plan.report();
-        if let Some(confirm) = args.get("confirm") {
-            if confirm.as_str() != Some(&plan.token) || plan.actions.is_empty() {
+        if at_once || args.get("confirm").is_some() {
+            if !at_once && args["confirm"].as_str() != Some(&plan.token) || plan.actions.is_empty() {
                 return Err("Nothing to apply or preview changed. Preview again".into());
             }
             let actions = plan.actions;

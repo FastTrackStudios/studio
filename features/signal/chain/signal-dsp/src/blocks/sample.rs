@@ -13,8 +13,9 @@ use crate::block::{BlockProcessor, Unavailable};
 use crate::param::{ParamSpec, Unit};
 
 pub(super) const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("level", "Level", Unit::Db, -48.0, 12.0, 0.0),
-    ParamSpec::new("dynamics", "Dynamics", Unit::Percent, 0.0, 1.0, 0.8),
+    ParamSpec::new("level", "Level", Unit::Db, -48.0, 12.0, 0.0).about("Level of the sample."),
+    ParamSpec::new("dynamics", "Dynamics", Unit::Percent, 0.0, 1.0, 0.8)
+        .about("How much softer hits play it softer: 0 plays every hit alike."),
 ];
 
 const VOICES: usize = 8;

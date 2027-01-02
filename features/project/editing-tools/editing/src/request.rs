@@ -20,7 +20,7 @@ use comping::CompingAction;
 use item::ItemAction;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use track::TrackId;
+use track::{TrackAction, TrackId};
 
 use crate::{
     ClassLabel, DetectPatch, EditGroupId, Editing, EditingAction, EditingError, EventId, Patch, PlanStep, Scope, Shift, Span, SpotKind,
@@ -52,8 +52,9 @@ pub struct LevelChange {
 }
 
 /// What a computed edit comes to: ordinary actions, applied as one undo
-/// step **comping first, then items, then editing** (a lane is there before
-/// an item lands on it and before the group records it), and what the
+/// step **comping first, then items, then editing, then tracks** (a lane is
+/// there before an item lands on it and before the group records it; a track
+/// is locked once its items are where they stay), and what the
 /// edit reports. `notes` and `levels` are values for whoever writes them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EditOutcome {
@@ -61,6 +62,9 @@ pub struct EditOutcome {
     pub items: Vec<ItemAction>,
     /// Each on its track's comping.
     pub comping: Vec<(TrackId, CompingAction)>,
+    /// Its tracks locked or let go, after everything else.
+    #[serde(default)]
+    pub tracks: Vec<TrackAction>,
     pub notes: Vec<GeneratedNote>,
     pub levels: Vec<LevelChange>,
     /// A restore point the host sets on the song first (the old `mark`).
@@ -94,7 +98,12 @@ pub struct Report {
 impl EditOutcome {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.editing.is_empty() && self.items.is_empty() && self.comping.is_empty() && self.notes.is_empty() && self.levels.is_empty()
+        self.editing.is_empty()
+            && self.items.is_empty()
+            && self.comping.is_empty()
+            && self.tracks.is_empty()
+            && self.notes.is_empty()
+            && self.levels.is_empty()
     }
 }
 
@@ -366,6 +375,27 @@ pub enum EditRequest {
         #[serde(default, rename = "where")]
         place: Where,
     },
+    /// Put the clips that were moved since the edit back where it had them
+    /// (`edit_read.moved_clips` lists them): all of them, or those over
+    /// `span`, seconds, and those that went `by_ms`, as a stretch in that
+    /// list says. Every mic that moved goes back by what it moved; a clip
+    /// locked by itself stays. Refused on a kit locked in place.
+    PutBack {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+        #[serde(default)]
+        by_ms: Option<f64>,
+    },
+    /// The edit is finished: every track of the group locked, so no drag,
+    /// nudge, cut or quantize moves anything on it. Where each clip is now is
+    /// where it belongs from then on. Mixing, effects, hits and samples go on
+    /// as before. `locked: false` lets go of them again.
+    LockInPlace {
+        group: EditGroupId,
+        #[serde(default = "yes")]
+        locked: bool,
+    },
     /// Even each class out toward its median. Old `DRUMS_LEVEL`, `EDIT_LEVEL`.
     Level {
         group: EditGroupId,
@@ -610,6 +640,20 @@ pub enum EditQuery {
         #[serde(default)]
         limit: Option<u32>,
     },
+    /// The clips that are no longer where the edit put them: how many, the
+    /// stretches that went together and how far in ms (early is negative),
+    /// and each clip. `locked` says the kit is locked in place, `known` how
+    /// many clips say where they were put: none do on a kit edited before
+    /// that was kept, until it is locked or edited again.
+    MovedClips {
+        group: EditGroupId,
+        /// Only those over it.
+        #[serde(default)]
+        span: Option<Span>,
+        /// How many clips to list, 200 unless said.
+        #[serde(default)]
+        limit: Option<u32>,
+    },
     /// What a request would come to, with nothing changed: every event's
     /// move, the timing before and after, the places to listen to after.
     Preview {
@@ -789,6 +833,9 @@ impl EditRequest {
             EditRequest::Delete { .. } => "Delete hits",
             EditRequest::RemoveSpan { .. } => "Remove",
             EditRequest::FillGaps { .. } => "Fill gaps",
+            EditRequest::PutBack { .. } => "Put back",
+            EditRequest::LockInPlace { locked: true, .. } => "Locked in place",
+            EditRequest::LockInPlace { locked: false, .. } => "Unlocked",
             EditRequest::Level { .. } => "Even out hits",
             EditRequest::SetStrength { .. } => "Hit strength",
             EditRequest::FindZones { .. } | EditRequest::GridFromNotes { .. } => "Fills",
@@ -829,6 +876,8 @@ impl EditRequest {
             | EditRequest::Delete { group, .. }
             | EditRequest::RemoveSpan { group, .. }
             | EditRequest::FillGaps { group, .. }
+            | EditRequest::PutBack { group, .. }
+            | EditRequest::LockInPlace { group, .. }
             | EditRequest::Level { group, .. }
             | EditRequest::SetStrength { group, .. }
             | EditRequest::FindZones { group, .. }
@@ -862,6 +911,8 @@ impl EditRequest {
             | EditRequest::Detect { .. }
             | EditRequest::AddSnappedEvent { .. }
             | EditRequest::MoveMarker { .. }
+            | EditRequest::PutBack { .. }
+            | EditRequest::LockInPlace { .. }
             | EditRequest::Level { .. }
             | EditRequest::SetStrength { .. }
             | EditRequest::FindZones { .. }
@@ -914,11 +965,12 @@ impl EditRequest {
             | EditRequest::SetUpLanes { .. }
             | EditRequest::RenewIds { .. }
             | EditRequest::MarkKinds { .. }
+            | EditRequest::LockInPlace { .. }
             | EditRequest::FindZones { span: None, .. }
             | EditRequest::GridFromNotes { span: None, .. }
             | EditRequest::KeyFromEvents { .. } => Ok(()),
             EditRequest::FindZones { span: Some(span), .. } | EditRequest::GridFromNotes { span: Some(span), .. } => check_span(*span),
-            EditRequest::Detect { span, .. } => span.map_or(Ok(()), check_span),
+            EditRequest::Detect { span, .. } | EditRequest::PutBack { span, .. } => span.map_or(Ok(()), check_span),
             EditRequest::MoveMarker { id, to, .. } => {
                 known(core::slice::from_ref(id))?;
                 Ok(to.check()?)
@@ -1092,6 +1144,7 @@ impl EditQuery {
             | EditQuery::ChangeList { group }
             | EditQuery::WrittenNotes { group, .. }
             | EditQuery::NoHit { group, .. }
+            | EditQuery::MovedClips { group, .. }
             | EditQuery::Judge { group, .. } => *group,
             EditQuery::Preview { request, .. } => {
                 return match **request {
@@ -1109,6 +1162,7 @@ impl EditQuery {
             EditQuery::Audit { span: Some(span), .. }
             | EditQuery::Slices { span: Some(span), .. }
             | EditQuery::NoHit { span: Some(span), .. }
+            | EditQuery::MovedClips { span: Some(span), .. }
             | EditQuery::NotesInStep { span: Some(span), .. } => check_span(*span),
             EditQuery::Fundamental { class, band_hz, .. } => match band_hz.or_else(|| group.preset.class(class).and_then(|c| c.band_hz)) {
                 None => Err(RequestError::NoBand { class: class.clone() }),
@@ -1133,6 +1187,7 @@ impl EditQuery {
             | EditQuery::Slices { span: None, .. }
             | EditQuery::Compare { .. }
             | EditQuery::NoHit { span: None, .. }
+            | EditQuery::MovedClips { span: None, .. }
             | EditQuery::NotesInStep { span: None, .. }
             | EditQuery::NoteMap { .. }
             | EditQuery::Settings { .. }

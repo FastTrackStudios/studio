@@ -35,6 +35,8 @@ impl Editor for DocumentEditor {
         request.check(&song.editing)?;
         let group = song.group(request.group())?;
         let editing = match &request {
+            EditRequest::PutBack { span, by_ms, .. } => return Ok(editing::standing::put_back(&song, group, *span, *by_ms)),
+            EditRequest::LockInPlace { locked, .. } => return Ok(editing::standing::lock_in_place(&song, group, *locked)),
             EditRequest::AddSnappedEvent {
                 class,
                 at,

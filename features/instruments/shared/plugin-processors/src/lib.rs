@@ -359,8 +359,8 @@ pub struct Gain {
 }
 
 pub const GAIN_PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("gain", "Gain", Unit::Db, -60.0, 24.0, 0.0),
-    ParamSpec::new("pan", "Pan", Unit::Plain(2), -1.0, 1.0, 0.0),
+    ParamSpec::new("gain", "Gain", Unit::Db, -60.0, 24.0, 0.0).about("Level after it."),
+    ParamSpec::new("pan", "Pan", Unit::Plain(2), -1.0, 1.0, 0.0).about("Where it sits: -1 left, 1 right."),
 ];
 
 impl Gain {

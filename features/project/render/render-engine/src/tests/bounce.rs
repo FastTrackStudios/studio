@@ -40,6 +40,8 @@ fn song_marked(title: &str, marks: Marks) -> SongToBounce {
                 buses: vec![TrackId(1), TrackId(2), TrackId(3)],
                 missing: vec![],
                 shared: vec![],
+                revision: Some(3),
+                edited_since: true,
             })
         }),
     }

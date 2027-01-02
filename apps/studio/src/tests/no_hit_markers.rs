@@ -323,10 +323,11 @@ routing (
     group.events.sort_by(|a, b| a.at.total_cmp(&b.at));
     run(&studio, EditingAction::AddEditGroup { group }).unwrap();
     room.pump();
-    let (mut window, mut screen) = super::window_point::draw_at(studio.clone(), "Session", Some(room.hub.clone()), None, size);
-    window.in_runtime(|| screen.align.set(true));
+    let (mut window, screen) = super::window_point::draw_at(studio.clone(), "Session", Some(room.hub.clone()), None, size);
+    let mut shown = screen.align;
+    window.in_runtime(|| shown.set(true));
     let mut now = 1000.;
-    let mut until = |window: &mut headless_window::Headless, selector: &str| {
+    let mut until = |room: &mut Room, window: &mut headless_window::Headless, selector: &str| {
         let start = Instant::now();
         loop {
             assert!(
@@ -347,10 +348,10 @@ routing (
         }
     };
     for selector in ["[data-kit-open]", "[data-kit-file=\"Studio.signalpreset\"]", "[data-kit-review]"] {
-        let at = until(&mut window, selector);
+        let at = until(&mut room, &mut window, selector);
         click(&mut window, selector, at);
     }
-    let at = until(&mut window, "[data-kit-apply]");
+    let at = until(&mut room, &mut window, "[data-kit-apply]");
     assert!(window.find("[data-kit-drum]").is_some(), "one editable drum row");
     assert!(window.find("[data-kit-listen]").is_some());
     assert!(window.find("[data-kit-details]").is_none());
@@ -358,13 +359,13 @@ routing (
     fs::create_dir_all(out).unwrap();
     headless_window::write_png(&out.join(picture), &window.pixels()).unwrap();
     click(&mut window, "[data-kit-next]", at);
-    let at = until(&mut window, "[data-kit-level]");
+    let at = until(&mut room, &mut window, "[data-kit-level]");
     click(&mut window, "[data-kit-level]", at);
-    let at = until(&mut window, "[data-kit-level=\"-12\"]");
+    let at = until(&mut room, &mut window, "[data-kit-level=\"-12\"]");
     click(&mut window, "[data-kit-toggle=\"1\"]", at);
-    let at = until(&mut window, "[data-kit-apply]");
+    let at = until(&mut room, &mut window, "[data-kit-apply]");
     click(&mut window, "[data-kit-apply]", at);
-    until(&mut window, "[data-kit-applied=\"true\"]");
+    until(&mut room, &mut window, "[data-kit-applied=\"true\"]");
     assert_eq!(studio.borrow().state().tracks.all().len(), 4);
     let current = studio.borrow().state().clone();
     let block = current
@@ -379,6 +380,55 @@ routing (
     assert!(!saved.note_routing.iter().any(|r| r.note == 38));
     assert!(saved.routing.iter().any(|r| r.gain_db == -12.));
     assert_eq!(fs::read_to_string(folder.join("Studio.signalpreset")).unwrap(), preset);
+    // Samples are there now: others are offered, and one press puts one in.
+    window.in_runtime(|| shown.set(false));
+    until(&mut room, &mut window, "[data-pointer-capture=lanes]");
+    while window.in_runtime(|| screen.still_working().0) != 0 {
+        advance(80.);
+        window.in_runtime(|| screen.tick());
+        room.pump();
+    }
+    window.in_runtime(|| shown.set(true));
+    for selector in ["[data-kit-open]", "[data-testid=swap-drum-0]"] {
+        let at = until(&mut room, &mut window, selector);
+        click(&mut window, selector, at);
+    }
+    let at = until(&mut room, &mut window, "[data-testid=swap-to-0]");
+    headless_window::write_png(&out.join(format!("swap-{picture}")), &window.pixels()).unwrap();
+    if let Some(shots) = std::env::var_os("STUDIO_SHOTS") {
+        headless_window::write_png(&Path::new(&shots).join(format!("swap-{picture}")), &window.pixels()).unwrap();
+    }
+    let (_, _, _, high) = window.find("[data-testid=swap-to-0]").unwrap();
+    assert!(high >= 44., "a finger's: {high}");
+    click(&mut window, "[data-testid=swap-to-0]", at);
+    let start = Instant::now();
+    while studio.borrow().state().effects == current.effects {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "swapped: {:?}",
+            screen.refused.peek().clone()
+        );
+        until(&mut room, &mut window, "[data-testid=swap-drums]");
+    }
+    let swapped = studio.borrow().state().clone();
+    assert_eq!(
+        (&swapped.tracks, &swapped.routing, &swapped.mixer),
+        (&current.tracks, &current.routing, &current.mixer)
+    );
+    let back = Instant::now();
+    let mut asked = false;
+    while studio.borrow().state().effects != current.effects {
+        assert!(
+            back.elapsed() < Duration::from_secs(60),
+            "one step back: {:?}",
+            screen.refused.peek().clone()
+        );
+        if !asked && window.in_runtime(|| screen.still_working().0) == 0 {
+            window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
+            asked = true;
+        }
+        until(&mut room, &mut window, "[data-testid=swap-drums]");
+    }
     // An undo is refused until the kit is written, and is itself written
     // apart from the window.
     let mut undone = false;

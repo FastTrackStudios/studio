@@ -321,6 +321,14 @@ impl Prepared {
     }
 }
 
+/// Where a song is in its history: the last step kept, and whether it was
+/// edited since (a window's edits are in the song and no step).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SongAt {
+    pub revision: u64,
+    pub edited_since: bool,
+}
+
 struct Inner {
     doc: LoroProject,
     /// Which document this is ([`SessionHistory::document`]): made with it,
@@ -802,13 +810,14 @@ impl SessionHistory {
 
     /// The project of the song in `folder` as it is now, only read: the copy
     /// made ready or being edited where there's one, else its session read
-    /// from disk and let go again. `None` when it's the song open here.
+    /// from disk and let go again; and where that is in its history. `None`
+    /// when it's the song open here.
     ///
     /// # Errors
     ///
     /// Its session can't be read.
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
-    pub fn song_state(&self, folder: &Path) -> Result<Option<ProjectState>, SessionError> {
+    pub fn song_state(&self, folder: &Path) -> Result<Option<(ProjectState, SongAt)>, SessionError> {
         let key = Self::key(folder);
         let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
         let _switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
@@ -819,10 +828,13 @@ impl SessionHistory {
         let prepared = self.prepared().get(&key).map(|ready| ready.doc.clone());
         if let Some(song) = prepared {
             song.take_in_outside()?;
-            return Ok(Some(song.state()));
+            let inner = song.inner();
+            return Ok(Some((inner.doc.state(), inner.at())));
         }
         drop(_switching);
-        Ok(Some(self.read_ready(folder, gone)?.state))
+        let ready = self.read_ready(folder, gone)?;
+        let at = ready.doc.at();
+        Ok(Some((ready.state, at)))
     }
 
     /// The songs opened to be edited while another is open
@@ -957,6 +969,11 @@ impl SessionHistory {
     /// as edits so the fork and its cached read agree.
     pub fn for_window(&self, peer: u64) -> Option<LoroProject> {
         self.inner().doc.for_window(peer)
+    }
+
+    /// Where the song is in its history.
+    pub fn at(&self) -> SongAt {
+        self.inner().at()
     }
 
     /// The project as it is now.

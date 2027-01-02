@@ -39,16 +39,23 @@ pub const ESS_Q: usize = 9;
 pub const LANES: [usize; 4] = [GATE, BREATH, RIDE, ESS];
 
 pub static PARAMS: [ParamSpec; 10] = [
-    ParamSpec::new("gate", "Gate", Unit::Db, -60.0, 0.0, 0.0),
-    ParamSpec::new("breath", "De-Breath", Unit::Db, -40.0, 0.0, 0.0),
-    ParamSpec::new("ride", "Ride", Unit::Db, -48.0, 48.0, 0.0),
-    ParamSpec::new("ess", "De-Ess", Unit::Db, -24.0, 0.0, 0.0),
-    ParamSpec::new("gate_amount", "Gate Amount", Unit::Percent, 0.0, 2.0, 1.0),
-    ParamSpec::new("breath_amount", "De-Breath Amount", Unit::Percent, 0.0, 2.0, 1.0),
-    ParamSpec::new("ride_amount", "Ride Amount", Unit::Percent, 0.0, 2.0, 1.0),
-    ParamSpec::new("ess_amount", "De-Ess Amount", Unit::Percent, 0.0, 2.0, 1.0),
-    ParamSpec::new("ess_hz", "De-Ess Frequency", Unit::Hz, 2000.0, 12000.0, 7000.0),
-    ParamSpec::new("ess_q", "De-Ess Q", Unit::Plain(2), 0.3, 4.0, 1.0),
+    ParamSpec::new("gate", "Gate", Unit::Db, -60.0, 0.0, 0.0).about("Gain of the gate lane now: written by the analysis along the song."),
+    ParamSpec::new("breath", "De-Breath", Unit::Db, -40.0, 0.0, 0.0)
+        .about("Gain of the breath lane now: written by the analysis along the song."),
+    ParamSpec::new("ride", "Ride", Unit::Db, -48.0, 48.0, 0.0)
+        .about("Gain of the ride to one level now: written by the analysis along the song."),
+    ParamSpec::new("ess", "De-Ess", Unit::Db, -24.0, 0.0, 0.0)
+        .about("Gain of the band around ess_hz now: written by the analysis along the song."),
+    ParamSpec::new("gate_amount", "Gate Amount", Unit::Percent, 0.0, 2.0, 1.0)
+        .about("How much of the gate lane is played: 0 is off, 100 % as analysed."),
+    ParamSpec::new("breath_amount", "De-Breath Amount", Unit::Percent, 0.0, 2.0, 1.0)
+        .about("How much of the breath lane is played: 0 is off, 100 % as analysed."),
+    ParamSpec::new("ride_amount", "Ride Amount", Unit::Percent, 0.0, 2.0, 1.0)
+        .about("How much of the ride is played: 0 is off, 100 % as analysed."),
+    ParamSpec::new("ess_amount", "De-Ess Amount", Unit::Percent, 0.0, 2.0, 1.0)
+        .about("How much of the de-ess lane is played: 0 is off, 100 % as analysed."),
+    ParamSpec::new("ess_hz", "De-Ess Frequency", Unit::Hz, 2000.0, 12000.0, 7000.0).about("Middle of the band the de-ess lane turns down."),
+    ParamSpec::new("ess_q", "De-Ess Q", Unit::Plain(2), 0.3, 4.0, 1.0).about("Width of that band: higher is narrower."),
 ];
 
 /// A ramp in dB, from where it is to a target, over one piece.

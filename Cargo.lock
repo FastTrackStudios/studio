@@ -279,6 +279,7 @@ dependencies = [
  "editing",
  "effect-chains",
  "effect-library",
+ "effect-settings",
  "fixture",
  "gain-staging",
  "group",
@@ -8603,6 +8604,17 @@ dependencies = [
  "saturation",
  "transient",
  "unison",
+]
+
+[[package]]
+name = "effect-settings"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -20797,6 +20809,7 @@ dependencies = [
  "libc",
  "marker",
  "png 0.17.16",
+ "realfft",
  "render",
  "render-conformance",
  "render-page",
@@ -24682,6 +24695,7 @@ dependencies = [
  "comment",
  "comping",
  "curve",
+ "editing",
  "effect-chains",
  "eq-regions",
  "history",
@@ -25450,6 +25464,7 @@ dependencies = [
  "effect-library-folder",
  "effect-library-show",
  "effect-making",
+ "effect-settings",
  "effect-slot",
  "engine-part",
  "engine-readings",
@@ -27227,6 +27242,7 @@ dependencies = [
  "curve",
  "dioxus",
  "dioxus-ssr",
+ "editing",
  "fts-theme",
  "futures-timer",
  "headless-window",

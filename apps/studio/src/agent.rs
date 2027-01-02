@@ -140,6 +140,18 @@ pub fn window_ops() -> Vec<Op> {
                 }}),
             ),
             Op::new(
+                "mix.swap_drums",
+                Effect::Changes,
+                "Give drums that already have samples another sound, at once and as one undo step: `preset` is an absolute .signalpreset path. `drum` is one drum by the name its hits have (\"Tom 1\"), left out for the whole kit. The sound is the preset's own on that drum's note, or `piece`, an engine id of the preset. Tracks, sends, effects and gates stay: each new mic goes to the output the old drum's same mic had. Mic levels come from the preset (faders and cables added up, its compressors and EQs not taken; for a \"… - dry returns\" file, from the kit beside it), the sends' levels made up for unless keep_levels is true. Lined up with the drum's own close mic in time (up to 50 ms) and polarity over up to 12 hits. As loud as the sound before it, measured over three strikes before the tracks' effects, up to 24 dB (match_loudness false: as the kit has it). Call it again to try another while the song plays: the sound before plays on until the new one is loaded, then fades under it. preview true only says what it would do. Needs a saved song and samples added with mix.kit_on_hits.",
+                json!({"type":"object","additionalProperties":false,"required":["preset"],"properties":{"preset":{"type":"string"},"drum":{"type":"string"},"piece":{"type":"string"},"group":{"type":"integer"},"keep_levels":{"type":"boolean"},"match_loudness":{"type":"boolean"},"preview":{"type":"boolean"}}}),
+            ),
+            Op::new(
+                "mix.suggest_drums",
+                Effect::Reads,
+                "The samples that sound most like a recorded drum, closest first, each with the preset mix.swap_drums takes. `drum`: by the name its hits have. `folder`: where the .signalpreset kits are (not its subfolders), else the folder the kit playing now came from. apart_db: how far the tone (40 Hz to 12 kHz, in sixths of an octave) and the ring of one strike on the close mics are from the average of up to 8 recorded hits, loudness left out. 0 is the same. A guide, not a judgement: listen to the first few. Strikes at most 120 different sounds and lists `limit` (10). Needs the recording as a WAV file played at its own speed.",
+                json!({"type":"object","additionalProperties":false,"required":["drum"],"properties":{"drum":{"type":"string"},"folder":{"type":"string"},"group":{"type":"integer"},"limit":{"type":"integer","minimum":1,"maximum":120}}}),
+            ),
+            Op::new(
                 "mix.replace_inserts",
                 Effect::Changes,
                 "Preview our effects in place of a song's plug-ins, their settings carried over. Alone: the inserts not running here. every: all plug-ins from other makers, running or not, bypassed ones too. Or set block and optionally matching for all with its processor ID. Restore using restore and replacement block ID. For a print use track and an absolute stereo WAV path starting at zero. Repeat with the returned confirm token to commit as one undo step. Use mix.unfreeze_track to restore a print.",
@@ -354,8 +366,10 @@ impl Surface for Windows {
                     .cloned()
                     .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Transfer failed")))
             }
-            "mix.kit_on_hits" | "mix.replace_inserts" => {
-                let args = if name == "mix.kit_on_hits" {
+            "mix.kit_on_hits" | "mix.replace_inserts" | "mix.swap_drums" | "mix.suggest_drums" => {
+                let args = if let Some(asked) = name.strip_prefix("mix.").filter(|name| name.ends_with("_drums")) {
+                    json!({ asked: args })
+                } else if name == "mix.kit_on_hits" {
                     let mut request = json!({"kit":args});
                     if let Some(confirm) = args.get("confirm") {
                         request["confirm"] = confirm.clone();
@@ -1600,5 +1614,7 @@ fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::Projec
 
 #[test]
 fn the_mixer_offers_kit_on_hits() {
-    assert!(window_ops().iter().any(|op| op.name == "mix.kit_on_hits"));
+    for name in ["mix.kit_on_hits", "mix.swap_drums", "mix.suggest_drums"] {
+        assert!(window_ops().iter().any(|op| op.name == name), "{name}");
+    }
 }

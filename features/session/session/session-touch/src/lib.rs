@@ -164,6 +164,9 @@ pub fn TouchSession(
     /// Under the top: what must be seen without looking for it.
     #[props(default)]
     under: Option<Element>,
+    /// A line over the page's foot, for a moment.
+    #[props(default)]
+    said: Option<Element>,
 ) -> Element {
     let host = use_context::<Touch>();
     let records = use_memo(move || host.record.is_some() && host.far.read().is_none());
@@ -369,6 +372,7 @@ pub fn TouchSession(
                     }
                 }
             }
+            if let Some(said) = said { div { class: "st-said", {said} } }
             div { class: "st-bars", class: if transport { "beside" },
                 if transport { bars::Transport {} }
                 bars::Foot {}

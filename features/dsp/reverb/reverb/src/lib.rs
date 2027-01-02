@@ -16,6 +16,7 @@
 
 extern crate alloc;
 
+mod about;
 mod algorithm;
 pub mod live;
 mod maths;
@@ -193,15 +194,10 @@ fn choice(id: &str, name: &str, names: &[&str], default: usize) -> Parameter {
 }
 
 fn note(id: &str, name: &str, default: u32) -> Parameter {
-    Parameter::new(
-        id,
-        name,
-        Unit::Number { decimals: 0 },
-        0.0,
-        f64::from(NOTE_VALUES - 1),
-        f64::from(default),
-    )
-    .with_steps(NOTE_VALUES)
+    Parameter {
+        default: f64::from(default),
+        ..Parameter::choice(id, name, &::parameters::NOTE_VALUES)
+    }
 }
 
 fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
@@ -244,6 +240,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
     let default_profile = profiles::profile_index(DEFAULT_PROFILE).unwrap_or(0);
     let mut all = alloc::vec![

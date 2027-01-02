@@ -160,8 +160,43 @@ fn a_replaced_bank_comes_back_to_be_freed_and_the_queue_never_overfills() {
     assert!(controller.play(fixture.bank()).is_err(), "a fifth waits for the real-time side");
     rig.run(&mut processor, &block);
     assert_eq!(controller.swaps(), 4);
-    assert_eq!(controller.collect(), 4, "the empty start and three replaced banks came back");
+    assert_eq!(controller.collect(), 3, "the empty start and two replaced banks came back");
+    for _ in 0..crate::FADE.div_ceil(FRAMES as usize) {
+        rig.run(&mut processor, &block);
+    }
+    assert_eq!(controller.collect(), 1, "the last one replaced has faded out");
     controller.play(fixture.bank()).expect("room again");
+}
+
+/// A bank replaced while a key rings fades out: no frame jumps further than
+/// the note itself does, and a little later only the new one is left.
+#[test]
+fn a_bank_replaced_while_it_rings_fades_instead_of_stopping() {
+    let fixture = Fixture::new();
+    let (controller, mut processor) = Sampler::new(FRAMES);
+    controller.play(fixture.bank()).expect("room");
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+    let mut left: Vec<f32> = Vec::new();
+    for n in 0..60 {
+        rig.clear_inputs(FRAMES);
+        if n == 0 {
+            rig.input::<Midi>(0).expect("a midi input").push(MidiEvent::note_on(0, 0, 60, 100));
+        }
+        if n == 20 {
+            controller.play(fixture.bank()).expect("room");
+        }
+        rig.run(&mut processor, &block);
+        left.extend_from_slice(rig.output::<Audio>(0).expect("an audio output").channel(0));
+        block = block.next();
+    }
+    let steepest = |part: &[f32]| part.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
+    let swapped = 20 * FRAMES as usize;
+    let before = steepest(&left[swapped - 4096..swapped]);
+    assert!(before > 0.0, "it rang");
+    assert!(steepest(&left[swapped - 1..]) <= before * 1.05, "it clicked");
+    assert!(left[swapped..swapped + 512].iter().any(|s| s.abs() > 0.01), "it was cut off");
+    assert!(left[swapped + crate::FADE..].iter().all(|s| *s == 0.0), "it rings on");
 }
 
 /// The pedal pressed before the pack is in: a key let go of rings on.

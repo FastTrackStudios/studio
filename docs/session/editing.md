@@ -192,6 +192,10 @@ To change how strong a hit plays its drum sample, drag its flag up (stronger) or
 
 Shading marks fills and protected ranges. At the foot of an edit row, blue marks a changed rate of at least 0.85×, amber marks slower audio and red marks 0.50× or slower. Zoom in to read the rate.
 
+### Another sample for a drum
+
+Drums that play samples on their hits can have another sound at any time, also while the song plays. The kit's **Drum samples** panel lists each drum with the sound it has. Pick a drum to see the sounds closest to the recorded one, or the whole kit to see the other kits beside it. A press puts one in, and another press tries the next. Each is one undo step. Tracks, sends, effects and gates stay as they are. Each mic has the level the new kit's own preset gives it, lined up with the real drum, and the whole is as loud as the sound before it.
+
 ## Clean Up
 
 A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten**, **Tempo** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.

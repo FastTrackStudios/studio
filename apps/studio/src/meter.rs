@@ -36,7 +36,7 @@ impl EditTime {
         }
         if !matches!(
             action,
-            actions::Action::History(_) | actions::Action::Edit(_) | actions::Action::Arrange(_)
+            actions::Action::History(_) | actions::Action::Edit(_) | actions::Action::Arrange(_) | actions::Action::EffectSettings(_)
         ) && !action.is_document_edit()
         {
             return None;

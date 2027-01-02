@@ -48,6 +48,7 @@ pub mod request;
 pub mod scope;
 pub mod service;
 pub mod settings;
+pub mod standing;
 pub mod strength;
 
 #[cfg(test)]
@@ -77,6 +78,7 @@ pub use request::{
 pub use scope::{Scope, ScopeError, Span};
 pub use service::{EditAnswer, Editor, Section, Song};
 pub use settings::{DetectPatch, DetectSettings, Fills, Method, Patch, PlanStep, STRAIGHT, Settings, Target, Trust, Where};
+pub use standing::{MovedClip, MovedClips, MovedRun};
 pub use strength::StrengthChange;
 
 /// The `daw.edit` wire's version: a provider declares it, a host asks for

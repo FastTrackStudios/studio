@@ -72,23 +72,32 @@ pub fn listed(preset: &Chain) -> Option<Vec<effect_making::ChainParameter>> {
         let signal::BlockKind::Signal(name) = &block.kind else {
             return None;
         };
+        // The engine of the same name, for what its own controls share.
+        let contract = super::effects::made_list(name).unwrap_or_default();
         for spec in signal_dsp::blocks::parameter_specs(name, block.algorithm.as_deref())? {
             all.push(effect_making::ChainParameter {
                 number: u32::try_from(signal_engine::HOST_PARAMETERS + all.len()).ok()?,
                 block: block.id.clone(),
-                parameter: described(spec),
+                parameter: described(spec, &contract),
             });
         }
     }
     Some(all)
 }
 
-/// A chain's parameter in the contract's words.
-fn described(spec: &plugin_processors::param::ParamSpec) -> parameters::Parameter {
+/// A chain's parameter in the contract's words: how it's read, and what it
+/// does where its own table doesn't say, are the `contract` parameter's of the
+/// same id and range (a block built from that contract).
+fn described(spec: &plugin_processors::param::ParamSpec, contract: &[parameters::Parameter]) -> parameters::Parameter {
     use parameters::{Steps, Taper, Unit};
     use plugin_processors::param::{Taper as ChainTaper, Unit as ChainUnit};
+    let id = parameters::ParameterId::name(spec.id);
+    let (min, max) = (f64::from(spec.min), f64::from(spec.max));
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-5 * b.abs().max(1.0);
+    let same = contract.iter().find(|has| has.id == id);
+    let reading = same.filter(|has| near(min, has.min) && near(max, has.max));
     parameters::Parameter {
-        id: spec.id.into(),
+        id,
         name: spec.name.into(),
         unit: match spec.unit {
             ChainUnit::Plain(decimals) => Unit::Number { decimals },
@@ -99,8 +108,8 @@ fn described(spec: &plugin_processors::param::ParamSpec) -> parameters::Paramete
             ChainUnit::Choice(names) => Unit::Choice(names.iter().map(|name| (*name).to_owned()).collect()),
             ChainUnit::Toggle => Unit::Toggle,
         },
-        min: spec.min.into(),
-        max: spec.max.into(),
+        min,
+        max,
         default: spec.default.into(),
         taper: match spec.taper {
             ChainTaper::Linear => Taper::Linear,
@@ -114,6 +123,11 @@ fn described(spec: &plugin_processors::param::ParamSpec) -> parameters::Paramete
         // It would move the chain's latency under the song.
         automatable: !spec.id.contains("lookahead"),
         own_text: false,
+        about: match (spec.about, same) {
+            ("", Some(same)) => same.about.clone(),
+            (own, _) => own.into(),
+        },
+        reading: reading.map(|same| same.reading).unwrap_or_default(),
     }
 }
 

@@ -135,7 +135,7 @@ impl Song {
     }
 
     /// The song once `outcome` is applied, as its host applies it: lanes,
-    /// then items, then what the group keeps.
+    /// then items, then what the group keeps, then its tracks' locks.
     ///
     /// # Errors
     ///
@@ -152,6 +152,9 @@ impl Song {
         next.items.apply_each(&outcome.items).map_err(|why| refused(&why))?;
         for action in &outcome.editing {
             next.editing = next.editing.apply(action)?;
+        }
+        for action in &outcome.tracks {
+            next.tracks = next.tracks.apply(action).map_err(|why| refused(&why))?;
         }
         Ok(next)
     }
@@ -481,6 +484,7 @@ pub enum EditAnswer {
     NotesInStep(InStep),
     Judge(Judged),
     NoHit(NoHits),
+    MovedClips(crate::MovedClips),
     Preview(Previewed),
 }
 
@@ -583,6 +587,9 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
                     })
                     .collect(),
             )
+        }
+        EditQuery::MovedClips { group: id, span, limit } => {
+            EditAnswer::MovedClips(crate::standing::moved_clips(song, group(id), *span, *limit))
         }
         EditQuery::Explain { .. }
         | EditQuery::Fundamental { .. }
@@ -699,6 +706,8 @@ pub fn needs_no_audio(request: &EditRequest) -> bool {
             | EditRequest::SetUpLanes { .. }
             | EditRequest::MarkKinds { .. }
             | EditRequest::SetStrength { .. }
+            | EditRequest::PutBack { .. }
+            | EditRequest::LockInPlace { .. }
             | EditRequest::AddSnappedEvent { snap: false, .. }
     )
 }
