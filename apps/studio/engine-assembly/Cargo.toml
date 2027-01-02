@@ -192,6 +192,8 @@ effect-slot.workspace = true
 parameter-modulation.workspace = true
 parameters.workspace = true
 effect-settings.workspace = true
+# Keying an effect from a track, and the keys an edit leaves doing nothing.
+effect-keying.workspace = true
 plugin-host.workspace = true
 # A hosted plug-in that hears sound and puts out none (no licence) is said.
 silence-watch.workspace = true

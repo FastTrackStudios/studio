@@ -428,6 +428,7 @@ mixer = { path = "features/project/mixer/mixer" }
 mixer-canvas = { path = "features/project/mixer/mixer-canvas" }
 mixer-store = { path = "features/project/mixer/mixer-store" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
+effect-keying = { path = "features/project/mixer/effect-keying" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
 modulation = { path = "features/dsp/modulation/modulation" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
