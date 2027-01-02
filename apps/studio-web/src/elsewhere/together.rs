@@ -22,11 +22,15 @@ use timeline_view_model::{Edit, Refusal};
 use track::{Track, TrackAction, TrackId};
 use transport::{TransportAction, TransportError};
 
-/// A line that takes what's said, or doesn't, and what's heard over it.
-struct Line(Cell<bool>, Cell<(Option<Moment>, u64)>);
+/// A line that takes what's said, or doesn't, what's heard over it, and how
+/// often it was asked whether somebody listens there.
+struct Line(Cell<bool>, Cell<(Option<Moment>, u64)>, Cell<u32>);
 
 impl Way for Line {
-    fn say(&self, _: Say) -> bool {
+    fn say(&self, say: Say) -> bool {
+        if matches!(say, Say::Listening { on: None }) {
+            self.2.set(self.2.get() + 1);
+        }
         self.0.get()
     }
 
@@ -80,9 +84,18 @@ fn gain(song: &Song) -> f64 {
 }
 
 #[test]
+fn a_song_asks_whether_somebody_listens_as_it_opens_and_on_every_new_line() {
+    let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
+    let mut song = someone(1, &FakeNetwork::new(), &line);
+    assert_eq!((line.2.get(), song.listening()), (1, None), "asked, and not told yet");
+    song.line_is_new();
+    assert_eq!(line.2.get(), 2);
+}
+
+#[test]
 fn what_is_changed_here_is_there_and_undone_by_whoever_did_it() {
     let network = FakeNetwork::losing(3, 7);
-    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
     let mut now = 0.0;
     let mut there = someone(1, &network, &line);
     let names = |name| TrackAction::AddTrack {
@@ -129,7 +142,7 @@ fn what_is_changed_here_is_there_and_undone_by_whoever_did_it() {
 
 #[test]
 fn play_with_the_line_down_says_so_and_isnt_waited_for() {
-    let line = Rc::new(Line(Cell::new(false), Cell::default()));
+    let line = Rc::new(Line(Cell::new(false), Cell::default(), Cell::default()));
     let mut here = someone(2, &FakeNetwork::new(), &line);
     let refused = here.execute(Edit::Transport(TransportAction::Play), 0.0);
     assert_eq!(refused, Err(Refusal::from(TransportError::HomeAway)));
@@ -141,7 +154,7 @@ fn play_with_the_line_down_says_so_and_isnt_waited_for() {
 
 #[test]
 fn what_an_effect_shows_there_is_asked_for_while_its_drawn_and_comes_with_the_sound() {
-    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
     let mut here = someone(2, &FakeNetwork::new(), &line);
     let answer = |clock: u64, level: f64| {
         Some(Reading {
@@ -211,7 +224,7 @@ fn turns(song: &mut Song, gain: f64) {
 #[test]
 fn what_waits_for_the_line_is_counted_in_steps_until_its_there() {
     let network = FakeNetwork::new();
-    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
     let mut now = 0.0;
     let [mut there, mut here] = a_song_on_both(&network, &line, &mut now);
     turns(&mut here, 0.9);
@@ -243,7 +256,7 @@ fn what_waits_for_the_line_is_counted_in_steps_until_its_there() {
 #[test]
 fn what_waits_for_the_line_outlives_the_page() {
     let network = FakeNetwork::new();
-    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
     let mut now = 0.0;
     let [mut there, mut here] = a_song_on_both(&network, &line, &mut now);
     network.cut(peer(2));
@@ -290,7 +303,7 @@ fn a_fader_and_an_item_are_at_the_other_within_a_second_both_ways() {
             ..Faults::default()
         };
         let network = FakeNetwork::faulty(faults, seed);
-        let line = Rc::new(Line(Cell::new(true), Cell::default()));
+        let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
         let mut now = 0.0;
         let mut there = someone(1, &network, &line);
         let track = Track::new(TrackId(1), "Vocal");
@@ -343,7 +356,7 @@ fn a_phone_follows_a_wide_screen_until_its_scrolled() {
     use session::follow::Looking;
     use timeline::TimelineAction;
     let network = FakeNetwork::losing(3, 11);
-    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let line = Rc::new(Line(Cell::new(true), Cell::default(), Cell::default()));
     let mut now = 0.0;
     let (mut wide, mut phone) = (someone(1, &network, &line), someone(2, &network, &line));
     wide.is_drawn(2_000.0);

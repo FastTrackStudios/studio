@@ -37,6 +37,7 @@ pub enum I {
     Chart,
     Lyrics,
     Quiet,
+    Listening,
 }
 
 impl I {
@@ -75,6 +76,7 @@ impl I {
             I::Chart => "M9 18V6l10-2v11M6.5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM16.5 12.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
             I::Lyrics => "M4 7h16M4 12h11M4 17h14",
             I::Quiet => "M4 9v6h4l5 4V5L8 9zM17 9.5l4 5M21 9.5l-4 5",
+            I::Listening => "M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z",
         }
     }
 }

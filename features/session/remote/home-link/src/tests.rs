@@ -10,7 +10,7 @@ use std::{
 
 use home_machine::{
     code::{Code, MOST_TRIES},
-    desk::{Answer, Ask, Hand, House, News, Offered, Open, Say},
+    desk::{Answer, Ask, Hand, House, Listening, News, Offered, Open, Say},
     effects::{Packed, Reading},
     machines::Rights,
     strips::{StripLine, StripPoint, StripReading, StripTap},
@@ -70,6 +70,8 @@ struct Fake {
     names: Mutex<Vec<String>>,
     /// The points being measured now.
     strips: Arc<Mutex<Vec<StripPoint>>>,
+    /// Somebody listens.
+    listening: AtomicBool,
 }
 
 /// A point of the fake home, measured until it's dropped.
@@ -101,6 +103,7 @@ impl Fake {
             hands: Mutex::default(),
             names: Mutex::default(),
             strips: Arc::default(),
+            listening: AtomicBool::new(false),
         })
     }
 }
@@ -162,6 +165,12 @@ impl House for Fake {
         )
     }
     fn measure_afresh(&self) {}
+    fn listening(&self) -> bool {
+        self.listening.load(Ordering::SeqCst)
+    }
+    fn listen(&self, on: bool) {
+        self.listening.store(on, Ordering::SeqCst);
+    }
     fn save(&self) {}
     fn hand(&self, _on: Address, does: Hand) {
         self.hands.lock().unwrap().push(Some(does));
@@ -765,4 +774,85 @@ async fn a_desk_that_may_only_listen_has_nothing_measured() {
     assert!(desk.say(Say::Strip { point: Some(point) }));
     assert!(strip_of(&hearing, point).figures.is_err());
     measured(&house, &[]);
+}
+
+/// What home says of who listens there, the next time it does.
+fn listening(hearing: &mpsc::Receiver<Heard>) -> Listening {
+    until(hearing, |heard| match heard {
+        Heard::News(News::Listening(listening)) => Some(listening),
+        _ => None,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listening_switched_from_a_phone_is_told_to_all_and_outlives_its_line() {
+    let house = Fake::new();
+    let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), Rights::OWN).await;
+    let (phone, on_phone) = desk(&home).await;
+    let (page, on_page) = desk(&home).await;
+    for (desk, hearing) in [(&phone, &on_phone), (&page, &on_page)] {
+        until(hearing, |heard| (heard == Heard::Up).then_some(()));
+        // Asked again on the same line, as a song opened again does.
+        for _ in 0..2 {
+            assert!(desk.say(Say::Listening { on: None }));
+            assert_eq!(listening(hearing), Listening { on: false, may: true }, "asking switches nothing");
+        }
+    }
+    assert!(phone.say(Say::Listening { on: Some(true) }));
+    let on = Listening { on: true, may: true };
+    assert_eq!((listening(&on_phone), listening(&on_page)), (on, on));
+
+    // The phone goes, and is back: it's on all the while.
+    drop((phone, on_phone));
+    let (again, on_again) = desk(&home).await;
+    until(&on_again, |heard| (heard == Heard::Up).then_some(()));
+    assert!(again.say(Say::Listening { on: None }));
+    assert_eq!(listening(&on_again), on);
+    assert!(House::listening(&*house));
+
+    // Another of the owner's ends it, or the window at home.
+    assert!(page.say(Say::Listening { on: Some(false) }));
+    let off = Listening { on: false, may: true };
+    assert_eq!((listening(&on_page), listening(&on_again)), (off, off));
+    house.listen(true);
+    assert_eq!(
+        (listening(&on_page), listening(&on_again)),
+        (on, on),
+        "the window's switch shows here"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_who_may_only_listen_sees_that_somebody_does_and_switches_nothing() {
+    let house = Fake::new();
+    house.listen(true);
+    let only_listens = Rights {
+        edit: false,
+        ..Rights::OWN
+    };
+    let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), only_listens).await;
+    let (desk, hearing) = desk(&home).await;
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    assert!(desk.say(Say::Listening { on: Some(false) }));
+    // Once more, so the first has been seen to.
+    assert_eq!(listening(&hearing), Listening { on: true, may: false });
+    assert!(desk.say(Say::Listening { on: Some(false) }));
+    until(&hearing, |heard| matches!(heard, Heard::News(News::Transport { .. })).then_some(()));
+    assert!(House::listening(&*house));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_desk_that_never_asked_isnt_told_who_listens() {
+    let house = Fake::new();
+    let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), Rights::OWN).await;
+    let (_desk, hearing) = desk(&home).await;
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    house.listen(true);
+    for _ in 0..3 {
+        until(&hearing, |heard| match heard {
+            Heard::News(News::Listening(_)) => panic!("one from before this can't make it out"),
+            Heard::News(News::Transport { .. }) => Some(()),
+            _ => None,
+        });
+    }
 }

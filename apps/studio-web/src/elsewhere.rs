@@ -70,9 +70,23 @@ pub fn Line(line: LineTo) -> Element {
     let there = known.read().there.clone();
     rsx! {
         if let Some(there) = there {
-            div { style: "width:330px;", elsewhere_view::SongLine { there, on } }
+            div { style: "display:flex; align-items:center; gap:8px;",
+                div { style: "width:330px;", elsewhere_view::SongLine { there: there.clone(), on } }
+                if let Some(undisturbed) = undisturbed(&there, on) {
+                    session_touch::UndisturbedSwitch { undisturbed, small: true }
+                }
+            }
         }
     }
+}
+
+/// The switch of whether somebody listens there, for a page at its song.
+pub(crate) fn undisturbed(there: &elsewhere_view::There, on: Callback<Do>) -> Option<session_touch::Undisturbed> {
+    let listening = there.listening?;
+    Some(session_touch::Undisturbed {
+        on: listening.on,
+        listen: listening.may.then(|| Callback::new(move |to| on.call(Do::Undisturbed { on: to }))),
+    })
 }
 
 /// The song there, for the views: the same one while `opened` is.

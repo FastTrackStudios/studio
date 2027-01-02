@@ -18,7 +18,7 @@ use track::TrackId;
 use transport::{TransportAction, TransportState};
 
 use crate::{
-    desk::{News, Say},
+    desk::{Listening, News, Say},
     strips::{StripPoint, StripReading},
 };
 
@@ -55,6 +55,7 @@ pub struct Far {
     waiting: VecDeque<Reading>,
     meters: Meters,
     strip: Option<Strip>,
+    listening: Option<Listening>,
 }
 
 /// The channel whose meter card is open here.
@@ -85,6 +86,14 @@ impl Far {
     pub fn starts_again(&mut self) {
         self.moves.clear();
         self.told = None;
+    }
+
+    /// Whether somebody listens at home, so that nothing disturbs the sound;
+    /// none until home says, and from one that's too old to. What it said
+    /// last while the line is down: that line's end ends no listening.
+    #[must_use]
+    pub fn listening(&self) -> Option<Listening> {
+        self.listening
     }
 
     pub fn hear(&mut self, news: News) {
@@ -119,6 +128,7 @@ impl Far {
                     strip.last = Some(reading);
                 }
             }
+            News::Listening(listening) => self.listening = Some(listening),
             News::Kit { .. } | News::Open(_) | News::Review { .. } => {}
         }
     }

@@ -85,6 +85,12 @@ pub(crate) fn pressed(asked: elsewhere_view::Do) {
         Asked::Join => Do::Join,
         Asked::Back => Do::Back,
         Asked::Listen { closely } => Do::Listen { closely },
+        Asked::Undisturbed { on } => {
+            if let Some(machines) = machines() {
+                machines.undisturbed(on);
+            }
+            return;
+        }
     });
 }
 

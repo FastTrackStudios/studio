@@ -621,6 +621,14 @@ impl Machines {
         });
     }
 
+    /// The person here listens where the song is, or no more. Not a [`Do`]:
+    /// an agent may send those, and this is the owner's alone.
+    fn undisturbed(&self, on: bool) {
+        if let Some(visit) = self.visit() {
+            visit.arrives.engine.listen_undisturbed(on);
+        }
+    }
+
     /// Do it. What takes a while is done apart, and [`shown`](Self::shown)
     /// says how it went.
     pub(crate) fn act(self: &Arc<Self>, action: Do) {
@@ -935,6 +943,7 @@ impl Visit {
             round_trip_ms: ms(sound.round_trip),
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, self.rate)),
+            listening: self.arrives.engine.listening().filter(|_| self.arrives.is_inside()),
             waiting: self.arrives.waiting.load(Ordering::Relaxed),
             converted: (sound.rate != 0 && sound.rate != self.rate).then_some((sound.rate, self.rate)),
         }

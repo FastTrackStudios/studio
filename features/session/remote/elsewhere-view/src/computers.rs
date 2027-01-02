@@ -46,6 +46,10 @@ pub enum Do {
     Listen {
         closely: bool,
     },
+    /// Nothing disturbs the sound there from now on, or no more.
+    Undisturbed {
+        on: bool,
+    },
 }
 
 /// How a pairing goes.

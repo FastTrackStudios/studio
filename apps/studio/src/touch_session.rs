@@ -277,6 +277,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let hear =
         use_callback(move |on: bool| mastering.run_action(mastering_section::MasteringAction::HearMastering { mastering: on }.into()));
     let options = session_touch::Options {
+        undisturbed: crate::status::undisturbed(&screen),
         mastering: Some(session_touch::Mastering {
             through: if heard.on {
                 session_touch::Through::Mastering

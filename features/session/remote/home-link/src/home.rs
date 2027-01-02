@@ -4,13 +4,13 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
 
 use home_machine::{
-    desk::{Answer, Ask, House, MOST_ASKED, News, Open, Peaks, Say, hear_said, told},
+    desk::{Answer, Ask, House, Listening, MOST_ASKED, News, Open, Peaks, Say, hear_said, told},
     effects::MOST_LOOKED_AT,
     machines::Rights,
     strips::{StripLine, StripPoint, StripReading},
@@ -100,13 +100,14 @@ impl Home {
         }
         if let Ok(Ok((sending, receiving))) = time::timeout(PATIENCE, connection.accept_bi()).await {
             let done = AtomicU32::new(0);
+            let listening = AskedOf::default();
             let mut touched = false;
             let (refused, refusals) = mpsc::unbounded_channel();
             let (watch, watched) = watch::channel(None);
             let measured = Mutex::default();
             tokio::select! {
-                () = self.tell(sending, &done, refusals, &measured) => {}
-                () = self.hear(who, receiving, &done, &refused, &watch, &mut touched) => {}
+                () = self.tell(who, sending, &done, refusals, &measured, &listening) => {}
+                () = self.hear(who, receiving, &done, &refused, &watch, &listening, &mut touched) => {}
                 () = self.measure(who, watched, &measured) => {}
                 () = self.asked(who, &connection) => {}
                 () = self.named(who, &connection) => {}
@@ -128,6 +129,7 @@ impl Home {
         done: &AtomicU32,
         refused: &mpsc::UnboundedSender<News>,
         watch: &watch::Sender<Option<StripPoint>>,
+        listening: &AskedOf,
         touched: &mut bool,
     ) {
         let kits = self.house.kits();
@@ -144,6 +146,9 @@ impl Home {
             }
             let may = (self.may)(who).edit;
             *touched |= may && matches!(say, Say::Hand { .. });
+            if let Say::Listening { on } = &say {
+                listening.ask(on.is_none());
+            }
             let house = Arc::clone(&self.house);
             let to_caller = refused.clone();
             let kits = kits.clone();
@@ -180,6 +185,12 @@ impl Home {
                 }
                 Say::MeasureAfresh => {
                     house.measure_afresh();
+                    None
+                }
+                Say::Listening { on } => {
+                    if let Some(on) = on.filter(|_| may) {
+                        house.listen(on);
+                    }
                     None
                 }
                 Say::Save => {
@@ -323,10 +334,12 @@ impl Home {
     /// How things are, as they change.
     async fn tell(
         &self,
+        who: EndpointId,
         mut sending: SendStream,
         done: &AtomicU32,
         mut refusals: mpsc::UnboundedReceiver<News>,
         measured: &Mutex<Option<News>>,
+        listening: &AskedOf,
     ) {
         let mut look = time::interval(TELLS);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -350,6 +363,18 @@ impl Home {
             if before.open.as_ref() != Some(&open) {
                 before.open = Some(open.clone());
                 news.push(News::Open(open));
+            }
+            if let Some(anew) = listening.is_asked() {
+                if anew {
+                    before.listening = None;
+                }
+                let now = Listening {
+                    on: self.house.listening(),
+                    may: (self.may)(who).edit,
+                };
+                if before.listening.replace(now) != Some(now) {
+                    news.push(News::Listening(now));
+                }
             }
             news.extend(before.levels(self.house.levels(), anyway));
             for news in news {
@@ -396,12 +421,34 @@ impl Drop for Measuring {
     }
 }
 
+/// Whether the desk asked to be told: one from before an update can't be.
+#[derive(Default)]
+struct AskedOf {
+    ever: AtomicBool,
+    anew: AtomicBool,
+}
+
+impl AskedOf {
+    /// It did, and waits for an answer, or only says how it is to be.
+    fn ask(&self, waits: bool) {
+        self.anew.fetch_or(waits, Ordering::AcqRel);
+        self.ever.store(true, Ordering::Release);
+    }
+
+    /// None when it never did, and whether it did since this was last called:
+    /// a song opened again on the same line knows nothing of the answer before.
+    fn is_asked(&self) -> Option<bool> {
+        self.ever.load(Ordering::Acquire).then(|| self.anew.swap(false, Ordering::AcqRel))
+    }
+}
+
 /// What the desk knows already.
 #[derive(Default)]
 struct Before {
     at: Option<Instant>,
     transport: Option<(u32, transport::TransportState)>,
     open: Option<Open>,
+    listening: Option<Listening>,
     master: Levels,
     tracks: BTreeMap<TrackId, Levels>,
 }

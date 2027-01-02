@@ -87,7 +87,7 @@ impl Line {
 }
 
 #[component]
-pub(crate) fn Top(on_back: Callback<()>, width: f64, tools: Option<Element>) -> Element {
+pub(crate) fn Top(on_back: Callback<()>, width: f64, listening: bool, tools: Option<Element>) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<Frame>();
     let title = use_memo(move || touch.open_song().title);
@@ -138,6 +138,12 @@ pub(crate) fn Top(on_back: Callback<()>, width: f64, tools: Option<Element>) -> 
                     button { class: "for", "data-touch": "mode", aria_label: "Mode: {mode}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)), "{mode}" }
                 }
                 At {}
+                if listening {
+                    button { class: "sign good", "data-touch": "listening", title: "Somebody is listening: nothing disturbs the sound", aria_label: "Somebody is listening",
+                        onclick: move |_| shows.set(Some(Showing::More)),
+                        Icon { name: I::Listening, size: 20 }
+                    }
+                }
                 Sign {}
             }
             if let Some(timeline) = timeline {
@@ -423,6 +429,8 @@ pub struct Options {
     /// How the song's mastering section is played; none where no engine is:
     /// its effects are there all the same.
     pub mastering: Option<crate::Mastering>,
+    /// Somebody listens where the song plays; none where that isn't known.
+    pub undisturbed: Option<crate::Undisturbed>,
 }
 
 #[component]
@@ -473,6 +481,9 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
             }
             {options.kits}
             hr {}
+            if let Some(undisturbed) = options.undisturbed {
+                crate::UndisturbedSwitch { undisturbed }
+            }
             button { "data-touch": "progress", role: "switch", aria_checked: "{kept.progress}",
                 onclick: move |_| frame.keep(Kept { progress: !kept.progress, ..kept }),
                 "Show progress bar"
