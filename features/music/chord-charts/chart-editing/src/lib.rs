@@ -161,14 +161,16 @@ pub fn edit(
     // with no chart gets one.
     if let ChartAction::SetChartText { text } = action {
         text::reads(text)?;
-        let applied = chart_apply::apply(text, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
+        let applied =
+            chart_apply::apply_on_its_tempo(text, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
         return Ok(in_place(project, applied.actions, Relays::of(action)));
     }
     let text = chart_text(project, title).ok_or(ChartRefusal::NoChart)?;
     let page = page_of(&text, &project.tempo, title).map_err(ChartRefusal::does_not_read)?;
     page.check(action)?;
     let edited = edit_text(&text, action)?;
-    let applied = chart_apply::apply(&edited, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
+    let applied =
+        chart_apply::apply_on_its_tempo(&edited, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
     Ok(in_place(project, applied.actions, Relays::of(action)))
 }
 
@@ -179,7 +181,8 @@ pub fn edit(
 ///
 /// [`ChartRefusal::DoesNotRead`]: the text isn't a chart.
 pub fn begin(project: &ProjectState, title: &str, text: &str, fresh: &mut dyn FnMut() -> u64) -> Result<Vec<ProjectAction>, ChartRefusal> {
-    let applied = chart_apply::apply(text, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
+    let applied =
+        chart_apply::apply_on_its_tempo(text, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
     Ok(in_place(project, applied.actions, Relays::default()))
 }
 

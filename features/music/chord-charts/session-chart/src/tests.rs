@@ -722,3 +722,51 @@ fn an_edit_after_the_charts_item_was_cut_lays_it_from_the_start() {
     let laid = chart_editing::chart_item(&after).expect("the chart's item");
     assert_eq!((laid.position, laid.offset, laid.length), (0.0, 0.0, item.length));
 }
+
+/// A song whose own tempo changes where its chart says nothing of it keeps
+/// its sections on its bars: an edit lays them on the song's tempo.
+#[test]
+fn an_edit_keeps_the_sections_on_the_songs_own_tempo() {
+    let song = song();
+    let verse = 4.0 * 4.0 * 60.0 / 92.0;
+    let slowed = ProjectAction::Tempo(tempo_map::TempoAction::ReplaceTempoMap {
+        bpm: song.tempo.bpm,
+        signature: song.tempo.signature,
+        points: vec![tempo_map::TempoPoint::new(verse, 60.0)],
+    });
+    let slowed = song.apply_all(&[slowed]).expect("a slower chorus");
+    let chord = ChartAction::SetChord {
+        bar: 1,
+        beat: 1,
+        chord: "Am".into(),
+    };
+    let once = slowed.apply_all(&edit(&slowed, &chord).expect("an edit")).expect("runs");
+    let close = |(start, end): (f64, f64), want: (f64, f64)| (start - want.0).abs() < 1e-6 && (end - want.1).abs() < 1e-6;
+    let at = regions_at(&once);
+    assert!(
+        close(at[0], (0.0, verse)) && close(at[1], (verse, verse + 8.0)),
+        "two bars at 60 are eight seconds: {at:?}"
+    );
+}
+
+/// A tempo written on the chart doesn't change the song's, so the song's
+/// sections stay where its bars are, and its bars can be taken out after.
+#[test]
+fn a_tempo_written_on_the_chart_moves_no_section() {
+    let song = song();
+    let had = regions_at(&song);
+    let mark = ChartAction::SetBarMark {
+        bar: 6,
+        mark: chart::BarMark::Tempo { bpm: 146 },
+        on: true,
+    };
+    let after = song.apply_all(&edit(&song, &mark).expect("an edit")).expect("runs");
+    assert_eq!(regions_at(&after), had);
+}
+
+fn regions_at(song: &ProjectState) -> Vec<(f64, f64)> {
+    section_regions(&song.marks)
+        .iter()
+        .map(|region| (region.start, region.end))
+        .collect()
+}
