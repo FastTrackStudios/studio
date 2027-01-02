@@ -199,7 +199,8 @@ is the song unless given:
 
 It finds where one lies in the other, to the sample, and holds them together
 at the same loudness. Every change is from `a` to `b`. Read `findings` and
-`warnings` first: they are in words ("Chorus: hits 4.5 dB flatter, mids 1.6 dB
+`warnings` first (with `"short": true` they come with each stretch's loudness,
+true peak and punch alone, a tenth of the whole answer): they are in words ("Chorus: hits 4.5 dB flatter, mids 1.6 dB
 up"). A warning is an export whose hits moved 3 dB or more, or a range of its
 tone 2 dB or more. Then `whole` and each of the `sections`:
 
@@ -257,8 +258,8 @@ the song must be there too ([`../mcp/devices.md`](../mcp/devices.md)).
 `listen_read_render` reads its progress and each file's numbers (peak,
 clips, LUFS-M, LUFS-S, LUFS-I, LRA) as it goes: what the Render window
 shows. `listen_start_bounce` makes a song's mix and stems, or every song of
-a setlist, and `listen_read_bounce` reads each file's loudness and true
-peak. [`render.md`](render.md).
+a setlist, and `listen_read_bounce {within: 600}` waits for its end and
+answers each file's loudness and true peak. [`render.md`](render.md).
 
 **Albums.** Use `setlist_move_entry` to change order. Replace one entry’s
 bounds and master settings with `setlist_set_entry_master`, for example
@@ -393,7 +394,7 @@ test -p workflows` for its page.
 | Prompt | The calls, in order |
 |---|---|
 | `mix-a-song {song, brief}` | which tool answers which question, the steps that come back (both below), then `studio_use_song` → `mix_snapshot_take_snapshot` → `mix_check_check_mix` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_block`, `plugin_query_describe_effect`, `effect_settings_set_effect_settings`, each tried with `listen_compare` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` → `project_file_check_saved_session` |
-| `master-a-song {song, brief}` | `effects_read_get_chain {owner: "mastering"}`, and `"master"` for an older song's → the chain as a list of edits → `listen_start_bounce {versions}`: the plain mix, and the master with `mastering: true` → `listen_compare_sounds` of the two at the same loudness → only then handed over |
+| `master-a-song {song, brief}` | `effects_read_get_chain {owner: "mastering"}`, and `"master"` for an older song's → the chain as a list of edits → `listen_start_bounce {versions, matched: true}`: the plain mix, and the master with `mastering: true`, each again at one loudness to choose by → `listen_read_bounce {within}` → `listen_compare_sounds {short: true}` of the two → only then handed over |
 | `answer-comments {song}` | `review_read_list_comments` → `mix_snapshot_take_snapshot` → for each: `listen_measure_mix` over its range, the change, `listen_measure_mix` again → `review_reply` → `project_file_save_session` → `review_read_wait_for_comments` |
 | `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`listen_align_mics` on the times the hits play now, its answer in the track's `align` block; never `item_slip_item` on an edited kit) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
 | `edit-drums {song, feel}` | open the song → `edit_set_up_kit` → `edit_detect`, `editing_set_detect_settings` per drum → `edit_read_judge` (timing before) → `edit_read_preview` (what it would do, nothing changed) → `edit_quantize_events` (all mics cut alike, one undo step) → `edit_read_judge` (timing after, the places to listen to, worst first), `edit_place`, `edit_fix`, `editing_mark_events` → `project_file_save_session` or `project_export_export_project` |
@@ -407,12 +408,12 @@ test -p workflows` for its page.
 | Question | Call |
 |---|---|
 | Is anything silent, doubled, left over or wrongly routed? | `mix_check_check_mix {listen}` |
-| Did that change help, or would it? | `listen_compare {span, change}`: on a copy, at the same loudness |
+| Did that change help, or would it? | `listen_compare {span, change, short: true}`: on a copy, at the same loudness, in words first |
 | What does this drum sound like, and how long does it ring? | `listen_listen_hits {sum, of}`, with `change` for before and after |
 | Where in the chain does it go wrong? | `listen_listen {points, span}`, every point in one call |
 | Why is it so loud, or so bright? | `listen_trace_sound {tracks, at}`: every gain and EQ on its way, added up |
 | How loud are these tracks, and the mix? | `listen_measure_mix {span, tracks}` |
-| How does it compare with the reference, the last export, the master? | `listen_compare_sounds {a, b}` |
+| How does it compare with the reference, the last export, the master? | `listen_compare_sounds {a, b, short: true}` |
 | Can a person hear it? | `listen_render_points {points, span, master}`; ten seconds: `listen_compare {inline: true}` |
 
 Steps that come back, without a script:

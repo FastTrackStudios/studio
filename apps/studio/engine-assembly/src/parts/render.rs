@@ -57,9 +57,12 @@ impl Engine {
                 .run_audition(command)
                 .map(|heard| answer(serde_json::to_value(heard)))
                 .map_err(|why| Refusal::Listen(render::ListenError::Failed { why })),
-            Action::Listen(render::ListenAction::ReadBounce { id }) => self
+            Action::Listen(render::ListenAction::ReadBounce { id, within }) => self
                 .bounces
-                .read(*id)
+                .read_when_over(
+                    *id,
+                    std::time::Duration::from_secs(within.unwrap_or(0).min(render::LONGEST_BOUNCE_WAIT).into()),
+                )
                 .map(|report| answer(serde_json::to_value(report)))
                 .map_err(Refusal::Listen),
             Action::Listen(render::ListenAction::StartBounce(asked)) => {
@@ -108,7 +111,11 @@ impl Engine {
             render::Hears::Point { point } => check(point.track)?,
         }
         let after = self.tried_on(song, request.change).map_err(|why| ListenError::Failed { why })?;
-        render_engine::compare::compare(frozen, |copy| copy.state = after, span, source, request.inline, &self.jobs)
+        let answers = render_engine::compare::Answers {
+            inline: request.inline,
+            short: request.short,
+        };
+        render_engine::compare::compare(frozen, |copy| copy.state = after, span, source, answers, &self.jobs)
     }
 
     /// A listening request answered by the render engine.
@@ -566,7 +573,15 @@ pub(crate) fn listen_with(
         A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
         A::TraceSound(request) => value(serde_json::to_value(listening.trace_sound(request)?)),
         A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
-        A::CompareSounds(request) => value(serde_json::to_value(listening.compare_sounds(request)?)),
+        A::CompareSounds(request) => {
+            let is_short = request.short;
+            let compared = listening.compare_sounds(request)?;
+            value(if is_short {
+                serde_json::to_value(compared.short())
+            } else {
+                serde_json::to_value(compared)
+            })
+        }
         A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
         A::MeasureMix(request) => value(serde_json::to_value(listening.measure_mix(request)?)),
         A::MeasureSections => value(serde_json::to_value(listening.measure_sections()?)),

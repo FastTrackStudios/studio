@@ -1237,8 +1237,13 @@ pub struct ListenRange {
     pub to: ListenPlace,
 }
 
+/// The longest one [`ListenAction::ReadBounce`] waits, in seconds, as one
+/// wait for comments does: a relay between two machines gives up at 30. A
+/// longer one is asked again by the caller's side.
+pub const LONGEST_BOUNCE_WAIT: u32 = 25;
+
 /// Compare a proposed batch on a private copy. With no edits, inspect the
-/// original alone. The PNG is always supplied. Audio is opt-in.
+/// original alone. The PNG is supplied unless `short`. Audio is opt-in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Compare {
@@ -1253,6 +1258,10 @@ pub struct Compare {
     /// Both passes always render from the start, even when false.
     #[serde(default)]
     pub exact: bool,
+    /// Only what matters, in words first, as `compare_sounds` with `short`
+    /// answers, and no picture.
+    #[serde(default)]
+    pub short: bool,
 }
 
 /// Everything anyone can ask of listening. As JSON a request is
@@ -1397,10 +1406,14 @@ pub enum ListenAction {
     /// report straight away, then [`ListenAction::ReadBounce`] as it goes.
     /// One at a time; `jobs.cancel_job` stops it.
     StartBounce(crate::BounceRequest),
-    /// A bounce's report: the latest, or that one.
+    /// A bounce's report: the latest, or that one. With `within`, once it's
+    /// over, or as it is when that time is up (`phase` is still `running`).
     ReadBounce {
         #[serde(default)]
         id: Option<crate::BounceId>,
+        /// How long to wait for its end, in seconds; none: not at all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<u32>,
     },
 }
 

@@ -224,8 +224,8 @@ The same data, through `session do` or the MCP server's `listen` set
 |---|---|
 | `listen.start_render` (a `render_mix`'s request) | the report as it starts; the render runs on |
 | `listen.read_render [id] [series] [file]` | the report now: `phase` (running with its file, finished, failed, cancelled), `progress` 0 to 1, `elapsed_s`, `rendered_s`, the meter, every file's `stats` once written. `series: true` adds each file's peaks and loudness over time; `file` limits that to one |
-| `listen.start_bounce` (`songs`: `"open"`, `"playing_set"`, `{"setlist": "Album"}` or `{"named": ["One", "Two"]}`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`, `change`, `versions`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
-| `listen.read_bounce [id]` | the report now: `phase`, `progress`, each song's files with `loudness` (integrated, true peak), `clips`, `silent` and `missing` buses, and `revision`, the step of the song's history that was exported (`edited_since: true` when the files have later edits too: a window's own, or a step still open) |
+| `listen.start_bounce` (`songs`: `"open"`, `"playing_set"`, `{"setlist": "Album"}` or `{"named": ["One", "Two"]}`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`, `change`, `versions`, `matched`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
+| `listen.read_bounce [id] [within]` | the report, once the bounce is over or `within` seconds have passed (`phase` is still `running`); at once without `within`: `phase`, `progress`, each song's files with `loudness` (integrated, true peak), `clips`, `silent` and `missing` buses, and `revision`, the step of the song's history that was exported (`edited_since: true` when the files have later edits too: a window's own, or a step still open) |
 | `listen.cancel_render id` | whether it was running |
 | `listen.list_renders` | this run's renders, newest first, then those kept beside the song (each with `saved`) |
 | `listen.open_render path` | a kept report, as it was |
@@ -254,6 +254,11 @@ beside `versions` is in all of them. A version's own `mastering` (`true` or
 `false`) overrules the export's, so the plain mix and its masters come from one
 call: `[{"name": "Mix"}, {"name": "Master", "mastering": true}]`.
 
+`matched: true` (`--matched`) writes each version's mix once more, all as loud
+as the quietest, to judge them by: `Song (Master) at -15.1 LUFS.wav`, next to
+the real files, which stay as they are. Nothing is turned up. The report has
+them as each song's `matched` (`path`, `gain_db`, `integrated_lufs`).
+
 ```sh
 session bounce --versions '[
   {"name": "As it is"},
@@ -280,5 +285,5 @@ caller that wants the files and nothing else.
 session do listen.start_render --json '{"request": {"range": {"range": "each_region"}}}'
 session do listen.read_render
 session do listen.start_bounce --json '{"songs": "playing_set", "stems": true}'
-session do listen.read_bounce
+session do listen.read_bounce within=600
 ```

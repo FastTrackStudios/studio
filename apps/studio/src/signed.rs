@@ -1,7 +1,8 @@
 //! What an agent says about the mix, signed: `review.*` without a `name`
 //! takes the agent's own, the document's own `comments.*` are always by it
-//! (never by a person it names), and a wait for the next comment lasts as
-//! long as it's asked to, however short one request may be.
+//! (never by a person it names), and a wait for the next comment, or for an
+//! export's end, lasts as long as it's asked to, however short one request
+//! may be.
 //!
 //! Outermost, around whatever device's surface is reached: one request to
 //! another device through a relay lasts half a minute at most, so a longer
@@ -12,10 +13,13 @@ use std::time::{Duration, Instant};
 
 use architect_surface::{Fault, Op, Subscription, Surface};
 use comment::{Writer, ask::LONGEST_WAIT};
+use render::LONGEST_BOUNCE_WAIT;
 use serde_json::{Value, json};
 
 /// The wait, by its full name.
 const WAIT: &str = "review_read.wait_for_comments";
+/// The wait for an export, when it's given a `within`.
+const EXPORT: &str = "listen.read_bounce";
 /// The longest wait, seconds, where nobody else waits for the same server.
 pub const AN_HOUR: u64 = 3600;
 /// The longest where others do: one request.
@@ -86,21 +90,30 @@ impl Signed {
         }
     }
 
-    /// Asked again and again until something is said, or the time it was
-    /// given is up.
-    fn wait(&self, mut args: Value) -> Result<Value, Fault> {
+    /// `op` ([`WAIT`] or [`EXPORT`]) asked again and again until something
+    /// is said, or the export is over, or the time it was given is up.
+    fn wait(&self, op: &str, mut args: Value) -> Result<Value, Fault> {
         let Some(within) = args["within"].as_u64() else {
-            return self.inner.call(WAIT, args);
+            return self.inner.call(op, args);
         };
+        let is_export = op == EXPORT;
+        let at_once = if is_export { LONGEST_BOUNCE_WAIT } else { LONGEST_WAIT };
         let until = Instant::now() + Duration::from_secs(within.min(self.at_most));
         loop {
             let left = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
-            args["within"] = json!(left.min(u64::from(LONGEST_WAIT)));
-            let answer = self.inner.call(WAIT, args.clone())?;
-            if answer["timed_out"] != true || Instant::now() >= until {
+            args["within"] = json!(left.min(u64::from(at_once)));
+            let answer = self.inner.call(op, args.clone())?;
+            let goes_on = if is_export {
+                matches!(answer["phase"].as_str(), Some("waiting" | "running"))
+            } else {
+                answer["timed_out"] == true
+            };
+            if !goes_on || Instant::now() >= until {
                 return Ok(answer);
             }
-            args["next"] = answer["next"].clone();
+            // From where it got to; the same export, should another begin.
+            let from = if is_export { "id" } else { "next" };
+            args[from] = answer[from].clone();
         }
     }
 }
@@ -119,6 +132,9 @@ impl Surface for Signed {
             self.by_the_agent(&mut args);
             return self.inner.call(&full, args);
         }
+        if full == EXPORT && args.is_object() {
+            return self.wait(&full, args);
+        }
         if full != WAIT && !full.starts_with("review.") {
             return self.inner.call(op, args);
         }
@@ -131,7 +147,7 @@ impl Surface for Signed {
             args.insert("name".to_owned(), json!(name));
         }
         if full == WAIT && args.is_object() {
-            self.wait(args)
+            self.wait(&full, args)
         } else {
             self.inner.call(&full, args)
         }
@@ -224,6 +240,38 @@ mod tests {
             .map(|(_, args)| (args["next"].as_str(), args["within"].as_u64()))
             .collect();
         assert_eq!(asked, [(Some("0"), Some(25)), (Some("1"), Some(25)), (Some("2"), Some(25))]);
+    }
+
+    /// Answers as an export that goes on for two more looks.
+    struct Exporting(Vec<Op>, Mutex<Vec<Value>>);
+
+    impl Surface for Exporting {
+        fn ops(&self) -> &[Op] {
+            &self.0
+        }
+
+        fn call(&self, _: &str, args: Value) -> Result<Value, Fault> {
+            let mut heard = self.1.lock().expect("alone");
+            heard.push(args);
+            let phase = if heard.len() > 2 { "finished" } else { "running" };
+            Ok(json!({ "id": 4, "phase": phase }))
+        }
+    }
+
+    #[test]
+    fn an_export_is_waited_for_in_one_call_however_long_it_takes() {
+        let ops = vec![Op::new(EXPORT, Effect::Reads, "", json!({}))];
+        let inner = Arc::new(Exporting(ops, Mutex::default()));
+        let signed = Signed::new(inner.clone(), Name::default(), AN_HOUR);
+        assert_eq!(signed.call(EXPORT, json!({})).expect("answers")["phase"], "running", "at once");
+        let over = signed.call(EXPORT, json!({ "within": 600 })).expect("answers");
+        assert_eq!(over["phase"], "finished");
+        let heard = inner.1.lock().expect("alone");
+        assert_eq!(
+            heard[1..],
+            [json!({ "within": 25 }), json!({ "within": 25, "id": 4 })],
+            "the same one, and unsigned"
+        );
     }
 
     #[test]

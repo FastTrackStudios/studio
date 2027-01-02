@@ -62,6 +62,10 @@ pub struct CompareSounds {
     /// recording: another song has none to match.
     #[serde(default = "yes")]
     pub sections: bool,
+    /// Only what matters ([`SoundsShort`]): the findings and warnings, and
+    /// each stretch's loudness, true peak and punch.
+    #[serde(default)]
+    pub short: bool,
 }
 
 fn yes() -> bool {
@@ -172,6 +176,80 @@ pub struct SoundsCompared {
     /// What to know of the figures: what wasn't compared, and why.
     pub notes: Vec<String>,
     pub ms: f64,
+}
+
+/// One sound over one stretch, in short.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SoundShort {
+    pub integrated_lufs: f64,
+    pub true_peak_dbtp: f64,
+    pub punch_db: Option<f64>,
+}
+
+/// [`StretchCompared`], in short.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StretchShort {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    pub span: Span,
+    pub a: SoundShort,
+    pub b: SoundShort,
+    pub level_db: f64,
+    /// As [`StretchCompared::punch_db`]: of the same hits.
+    pub punch_db: Option<f64>,
+}
+
+/// [`SoundsCompared`] without what fills a page: no spectra, no ranges. To
+/// the hundredth.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SoundsShort {
+    pub findings: Vec<String>,
+    pub warnings: Vec<String>,
+    pub same_recording: bool,
+    pub matched_db: f64,
+    pub whole: StretchShort,
+    pub sections: Vec<StretchShort>,
+    pub notes: Vec<String>,
+}
+
+/// `value` to the hundredth.
+fn hundredth(value: f64) -> f64 {
+    let half = if value < 0.0 { -0.5 } else { 0.5 };
+    (value * 100.0 + half) as i64 as f64 / 100.0
+}
+
+impl StretchCompared {
+    fn short(&self) -> StretchShort {
+        let sound = |figures: &SoundFigures| SoundShort {
+            integrated_lufs: hundredth(figures.loudness.integrated_lufs),
+            true_peak_dbtp: hundredth(figures.loudness.true_peak_dbtp),
+            punch_db: figures.punch_db.map(hundredth),
+        };
+        StretchShort {
+            section: self.section.clone(),
+            span: Span::new(hundredth(self.span.from), hundredth(self.span.to)),
+            a: sound(&self.a),
+            b: sound(&self.b),
+            level_db: hundredth(self.level_db),
+            punch_db: self.punch_db.map(hundredth),
+        }
+    }
+}
+
+impl SoundsCompared {
+    /// What to read first of it, and for most questions all of it.
+    #[must_use]
+    pub fn short(&self) -> SoundsShort {
+        SoundsShort {
+            findings: self.findings.clone(),
+            warnings: self.warnings.clone(),
+            same_recording: self.same_recording,
+            matched_db: hundredth(self.matched_db),
+            whole: self.whole.short(),
+            sections: self.sections.iter().map(StretchCompared::short).collect(),
+            notes: self.notes.clone(),
+        }
+    }
 }
 
 /// `1.5 dB up`, `1.5 dB down`.
@@ -381,6 +459,7 @@ mod tests {
             b,
             span: None,
             sections: true,
+            short: false,
         };
         assert_eq!(asked(Sound::Song, Sound::Song).check(), Err(ListenError::SameSound));
         assert_eq!(asked(Sound::Song, file(" ")).check(), Err(ListenError::NoFile));
@@ -388,6 +467,43 @@ mod tests {
         let mut empty = asked(Sound::Song, file("b.wav"));
         empty.span = Some(Span::new(2.0, 2.0));
         assert!(matches!(empty.check(), Err(ListenError::EmptySpan { .. })));
+    }
+
+    #[test]
+    fn in_short_it_keeps_the_words_and_each_stretchs_loudness_and_punch() {
+        let mut chorus = stretch(Some("Chorus"));
+        chorus.punch_db = Some(-4.508);
+        chorus.b.loudness.integrated_lufs = -14.337;
+        chorus.a.thirds_db = vec![-30.0; 31];
+        let whole = stretch(None);
+        let sections = vec![stretch(Some("Verse")), chorus];
+        let all = SoundsCompared {
+            findings: findings(&whole, &sections),
+            warnings: warnings(&whole, &sections),
+            same_recording: true,
+            lined_up: LinedUp {
+                b_later_s: 0.0,
+                alike: 1.0,
+                inverted: false,
+            },
+            matched_db: 0.0,
+            thirds_hz: Bands::Third.centres(),
+            whole,
+            sections,
+            notes: vec!["something is soloed".into()],
+            ms: 12.0,
+        };
+        let short = all.short();
+        assert_eq!(
+            (&short.findings, &short.warnings, &short.notes),
+            (&all.findings, &all.warnings, &all.notes)
+        );
+        assert_eq!(short.warnings.len(), 1);
+        let chorus = &short.sections[1];
+        assert_eq!((chorus.section.as_deref(), chorus.punch_db), (Some("Chorus"), Some(-4.51)));
+        assert_eq!((chorus.a.integrated_lufs, chorus.b.integrated_lufs), (-14.0, -14.34));
+        let said = serde_json::to_string(&short).unwrap();
+        assert!(said.len() < 1_200 && !said.contains("thirds"), "{}: {said}", said.len());
     }
 
     #[test]

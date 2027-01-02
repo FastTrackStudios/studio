@@ -269,6 +269,7 @@ fn an_export_is_held_against_the_song_it_was_made_from() {
                 b,
                 span,
                 sections: true,
+                short: false,
             })
             .unwrap()
     };
@@ -297,6 +298,7 @@ fn an_export_is_held_against_the_song_it_was_made_from() {
         b: file("Nothing.wav"),
         span: None,
         sections: true,
+        short: false,
     });
     assert!(missing.unwrap_err().to_string().contains("Nothing.wav"));
 }

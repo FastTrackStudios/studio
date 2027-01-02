@@ -861,6 +861,8 @@ pub enum RenderError {
     VersionName { name: String },
     #[error("mastering goes on the mix: ask for the mix (or its versions), or leave mastering out")]
     NothingToMaster,
+    #[error("copies at one loudness (`matched`) are of the mix in its versions: ask for the mix and two versions or more")]
+    NothingToMatch,
     #[error("{path} finished out of its turn")]
     OutOfTurn { path: String },
 }

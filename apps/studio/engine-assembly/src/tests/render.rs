@@ -1155,6 +1155,16 @@ fn compare_mix_is_an_exact_read_with_matched_audio_and_no_history() {
     assert!(wav.len() <= 320044);
     let read = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
     assert_eq!((read.spec().channels, read.spec().sample_rate, read.duration()), (1, 16000, 32000));
+    // In short: words first, no picture, and a page of figures less.
+    let short =
+        call(json!({"action":"listen.compare","span":{"from":{"bar":1},"to":{"marker":"Out"}},"change":[edit],"short":true})).unwrap();
+    assert!(short["findings"][0].as_str().unwrap().starts_with("b is 3.0 dB quieter"), "{short}");
+    assert!((short["matched_db"].as_f64().unwrap() - 3.).abs() < 0.05 && short["audible"] == true);
+    assert_eq!(short["clipped_samples"], json!({"a": 0, "b": 0}));
+    assert!(
+        short.get("waveform_png_base64").is_none() && short.to_string().len() < 2_000,
+        "{short}"
+    );
     let mut unchanged = request.clone();
     unchanged["change"][0]["gain"] = json!(1.);
     let same = call(unchanged).unwrap();
@@ -1199,6 +1209,12 @@ fn an_export_is_compared_with_the_mix_it_came_from() {
         );
         assert!(read["matched_db"].as_f64().unwrap().abs() < 0.05, "{}", read["matched_db"]);
         assert_eq!(read["warnings"], json!([]));
+        let short = call(json!({"action": "listen.compare_sounds", "b": {"file": {"path": path}}, "short": true})).unwrap();
+        assert_eq!((&short["findings"], &short["warnings"]), (&read["findings"], &read["warnings"]));
+        assert!(
+            short["whole"]["a"]["integrated_lufs"].is_number() && short.to_string().len() < 2_000,
+            "{short}"
+        );
         assert!(
             read["findings"][0].as_str().unwrap().starts_with("no clear difference"),
             "{}",

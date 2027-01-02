@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::{Track, TrackId, Tracks};
 
-use crate::{Format, Loudness, MAX_TAIL_MS, RenderError, SAMPLE_RATES, Sample, clock, safe_name};
+use crate::{Format, Loudness, MAX_TAIL_MS, RenderError, SAMPLE_RATES, SILENCE, Sample, clock, safe_name};
 
 /// Which bounce, by its number (from 1, per engine).
 pub type BounceId = u64;
@@ -127,6 +127,11 @@ pub struct BounceRequest {
     /// and figures: `change` first, then the version's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<BounceVersion>,
+    /// Each version's mix once more, turned down to the quietest one's
+    /// loudness: to judge by, next to the real files, which stay as they
+    /// are (`Song (Loud) at -15.1 LUFS.wav`; `matched` in the report).
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub matched: bool,
 }
 
 impl Default for BounceRequest {
@@ -144,6 +149,7 @@ impl Default for BounceRequest {
             mastering: false,
             change: Vec::new(),
             versions: Vec::new(),
+            matched: false,
         }
     }
 }
@@ -178,6 +184,9 @@ impl BounceRequest {
         let is_mastered = self.each_version().iter().any(|version| version.mastering == Some(true));
         if is_mastered && !self.mix {
             return Err(RenderError::NothingToMaster);
+        }
+        if self.matched && (!self.mix || self.versions.len() < 2) {
+            return Err(RenderError::NothingToMatch);
         }
         if self.versions.len() > MOST_VERSIONS {
             return Err(RenderError::TooManyVersions {
@@ -385,6 +394,34 @@ impl BouncedFile {
     }
 }
 
+/// A version's mix turned down to the loudness its song's versions are
+/// judged at ([`BounceRequest::matched`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MatchedFile {
+    /// Its whole path.
+    pub path: String,
+    /// What the real file was turned by, dB: 0 for the quietest.
+    pub gain_db: f64,
+    pub integrated_lufs: f64,
+}
+
+/// What each of `loudnesses` is turned by to be as loud as the quietest of
+/// them, dB, never up. None for silence, and for all of them when fewer
+/// than two can be heard.
+#[must_use]
+pub fn matched_gains(loudnesses: &[Option<f64>]) -> Vec<Option<f64>> {
+    let heard = |lufs: &Option<f64>| lufs.filter(|lufs| *lufs > SILENCE);
+    let quietest = loudnesses.iter().filter_map(heard).min_by(f64::total_cmp);
+    let are_several = loudnesses.iter().filter_map(heard).count() > 1;
+    let gain = |lufs| {
+        heard(lufs)
+            .zip(quietest)
+            .filter(|_| are_several)
+            .map(|(lufs, quietest)| quietest - lufs)
+    };
+    loudnesses.iter().map(gain).collect()
+}
+
 /// Where a song of a bounce, or the whole of it, is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "phase", rename_all = "snake_case")]
@@ -428,6 +465,10 @@ pub struct BouncedSong {
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub edited_since: bool,
     pub files: Vec<BouncedFile>,
+    /// Its mix at the loudness of the quietest version, when that was asked
+    /// for (`matched`): once all the song's versions are made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched: Option<MatchedFile>,
     /// Buses nothing was heard of, so no file was written.
     #[serde(default)]
     pub silent: Vec<String>,
@@ -641,6 +682,31 @@ mod tests {
             with(|asked| asked.tail_until_db = Some(3.0)),
             Err(RenderError::TailLevel { db: 3.0 })
         );
+    }
+
+    #[test]
+    fn copies_at_one_loudness_need_two_versions_of_the_mix() {
+        let version = |name: &str| BounceVersion {
+            name: name.into(),
+            ..BounceVersion::default()
+        };
+        let mut asked = BounceRequest {
+            matched: true,
+            versions: vec![version("Mix")],
+            ..BounceRequest::default()
+        };
+        assert_eq!(asked.check(), Err(RenderError::NothingToMatch));
+        asked.versions.push(version("Master"));
+        assert_eq!(asked.check(), Ok(()));
+        (asked.mix, asked.stems) = (false, true);
+        assert_eq!(asked.check(), Err(RenderError::NothingToMatch));
+    }
+
+    #[test]
+    fn versions_are_turned_down_to_the_quietest_heard_and_never_up() {
+        let gains = matched_gains(&[Some(-15.0), Some(-12.0), None, Some(SILENCE), Some(-10.5)]);
+        assert_eq!(gains, [Some(0.0), Some(-3.0), None, None, Some(-4.5)]);
+        assert_eq!(matched_gains(&[Some(-15.0), None]), [None, None], "nothing to judge it against");
     }
 
     #[test]

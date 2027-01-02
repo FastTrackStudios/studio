@@ -268,14 +268,15 @@ fn while_somebody_listens_an_agent_cancels_only_what_an_agent_began() {
     let owners = by_name(&engine, render.clone()).unwrap().unwrap()["id"].clone();
     assert!(is_held(&as_agent(&engine, cancel_render(&owners))));
     assert_eq!(by_name(&engine, cancel_render(&owners)).unwrap(), Some(json!(true)));
+    let phase = |id: &serde_json::Value| {
+        let report = by_name(&engine, json!({"action": "listen.read_render", "id": id}));
+        report.unwrap().unwrap()["phase"]["phase"].clone()
+    };
     let stopped = |id: &serde_json::Value| {
-        while by_name(&engine, json!({"action": "listen.read_render", "id": id}))
-            .unwrap()
-            .unwrap()["phase"]
-            == "running"
-        {
+        while phase(id) == "running" {
             std::thread::yield_now();
         }
+        assert_eq!(phase(id), "cancelled");
     };
     stopped(&owners);
     let agents = as_agent(&engine, render).unwrap().unwrap()["id"].clone();
