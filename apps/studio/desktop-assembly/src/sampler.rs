@@ -13,7 +13,7 @@ use std::{
 use effect_making::{SamplerPlacement, TakeState};
 use sampler_engine::SamplerController;
 
-use crate::effects::{Loading, TellLoading, follow_input, instrument};
+use super::effects::{Loading, TellLoading, follow_input, instrument};
 
 /// How often a full queue is tried again, and for how long: it empties with
 /// the next block, unless nothing is playing.
