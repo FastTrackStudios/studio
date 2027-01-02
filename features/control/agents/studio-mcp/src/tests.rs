@@ -542,6 +542,10 @@ fn the_mixing_guides_say_which_tool_answers_what() {
     let plain_mix = master.find("listen_start_bounce {versions").unwrap();
     let compared = master.find("listen_compare_sounds").unwrap();
     assert!(plain_mix < compared && compared < master.find("Hand over").unwrap());
+    // The engine refuses any other id.
+    let added = master.split_once("block: {id: \"").expect("the guide adds a block").1;
+    let id = added.split_once('"').unwrap().0;
+    assert!(id.parse::<u64>().is_ok(), "a block's id is a number: {id}");
     for guide in ["mix-a-song", "master-a-song"] {
         assert!(text(guide).contains("session-mixing"), "{guide} links the lessons");
     }
@@ -557,7 +561,7 @@ fn the_mixing_guides_calls_are_taken_as_written() {
     let ceiling = json!({ "action": "effects.set_block_parameter", "owner": "master", "layer": "Main", "block": "7", "parameter": "ceiling", "value": -1 });
     let limiter = json!({
         "action": "effects.add_block", "owner": "mastering", "layer": "Main",
-        "block": { "id": "limiter", "kind": { "signal": "master-limiter" }, "params": { "in_gain": 3, "ceiling": -1 } },
+        "block": { "id": "901", "kind": { "signal": "master-limiter" }, "params": { "in_gain": 3, "ceiling": -1 } },
     });
     let mix = json!({ "file": { "path": "Renders/Mix.wav" } });
     let seconds = json!({ "from": 10.0, "to": 14.0 });
