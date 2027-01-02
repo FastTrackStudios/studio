@@ -407,11 +407,12 @@ async function run() {
     const section = `document.querySelector("[data-touch-mastering]")?.dataset.touchMastering`;
     // Which device the song sounds on: this page only controls at first.
     const mode = async (name) => {
-      if (label !== "desktop") await press("[data-touch=more]");
+      if (label !== "desktop") await press("[data-touch=line]");
       const button = `[data-mode-switch] [data-mode=${name}]`;
       await until(`!!document.querySelector("${button}")`, 3000);
       await press(button);
       check(`${tag}: ${name} is chosen`, (await until(`document.querySelector("[data-mode-switch]")?.dataset.modeSwitch === "${name}"`, 5000)) === true);
+      if (label !== "desktop") await press("[data-touch=sheet-away]");
     };
     await open();
     check(`${tag}: the mastering section opens, and says where it's heard`, (await until(`${section} === "elsewhere"`, 5000)) === true, String(await js(section)));
@@ -425,19 +426,20 @@ async function run() {
     await js(`${hear}?.click()`);
     check(`${tag}: and is heard with the section`, (await until(`${section} === "true"`, 5000)) === true, String(await js(section)));
     // How much it changes the loudness is measured by the engine as it plays.
-    const play = "[data-touch=play], [data-home-press=play-song]";
-    const plays = `/Pause/.test((document.querySelector("${play}")?.ariaLabel ?? "") + (document.querySelector("${play}")?.title ?? ""))`;
-    if (!(await js(plays))) await press(play);
+    // Pressed as by a person: a browser opens no sound otherwise.
+    const play = label === "desktop" ? "[data-title-transport] button:nth-of-type(2)" : "[data-touch=play]";
+    const playing = label === "desktop" ? `document.querySelector("[data-title-transport]")?.dataset.titleTransport === "playing"` : `document.querySelector("${play}")?.getAttribute("aria-label") === "Pause"`;
+    if (!(await js(playing))) await page("Runtime.evaluate", { expression: `document.querySelector("${play}")?.click()`, userGesture: true });
+    check(`${tag}: it plays`, (await until(playing, 5000)) === true);
     const words = `document.querySelector("[data-touch-mastering] small")?.innerText`;
     check(`${tag}: its loudness is measured as it plays`, (await until(`/ dB |As loud as/.test(${words})`, 30000)) === true, `${await js(words)}, engine ${await js(`document.documentElement.dataset.engine`)}`);
     await shot(`${app.name}-${label}-mastering`);
     await js(`${hear}?.click()`);
     check(`${tag}: and without it again`, (await until(`${section} === "false"`, 5000)) === true);
-    if (await js(plays)) await press(play);
+    if (await js(playing)) await press(label === "desktop" ? "[data-title-transport] button:nth-of-type(3)" : play);
     await press("[data-touch=shut], [data-touch=sheet-close]");
     check(`${tag}: and is put away`, (await until(`!document.querySelector("[data-touch-mastering]")`, 3000)) === true);
     await mode("control");
-    if (label !== "desktop") await press("[data-touch=sheet-away]");
   };
 
   // Run before the page's own code: `ear()` is the peak of what reaches the
