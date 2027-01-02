@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 77);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 79);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,9 +52,12 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("edit.put_back", ApiVersion::new(1, 77)),
-    ("edit.lock_in_place", ApiVersion::new(1, 77)),
-    ("edit_read.moved_clips", ApiVersion::new(1, 77)),
+    ("edit.put_back", ApiVersion::new(1, 79)),
+    ("edit.lock_in_place", ApiVersion::new(1, 79)),
+    ("edit_read.moved_clips", ApiVersion::new(1, 79)),
+    ("effect_settings.set_effect_settings", ApiVersion::new(1, 78)),
+    ("plugin_query.describe_effect", ApiVersion::new(1, 78)),
+    ("plugin_query.list_effect_kinds", ApiVersion::new(1, 78)),
     ("listen.compare_sounds", ApiVersion::new(1, 76)),
     ("account.create_organisation", ApiVersion::new(1, 75)),
     ("account.invite", ApiVersion::new(1, 75)),

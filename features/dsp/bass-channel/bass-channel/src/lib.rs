@@ -2,6 +2,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+mod about;
+
 use alloc::vec::Vec;
 use parameters::{Parameter, ParameterId, Unit};
 
@@ -16,6 +18,11 @@ pub fn position(id: &str) -> Option<usize> {
     parameters().iter().position(|p| p.id == ParameterId::name(id))
 }
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     use Unit::{Decibels as Db, Hertz as Hz, Percent};
     let db = |id, name| Parameter::new(id, name, Db, -48., 0., -12.);
     let on = |id, name| Parameter::toggle(id, name, true);

@@ -146,6 +146,31 @@ fn listed(block: &Block, built_ins: &BuiltInsRef) -> Option<Arc<Vec<parameters::
     }
 }
 
+/// A setting of a block: what it is, and the plain value it's held at.
+pub(crate) type Held = (parameters::Parameter, f64);
+
+/// The settings of `block`, one of our own effects, as whatever runs it reads
+/// them ([`by_its_processor`]): its contract's, or those of the Signal block it
+/// is run as. `None` for a whole chain, a rig or anything not ours.
+pub fn settings_of(block: &Block, built_ins: &BuiltInsRef) -> Option<Vec<Held>> {
+    let contract = listed(block, built_ins);
+    if let Some(contract) = contract.filter(|_| by_its_processor(block, built_ins) || !in_a_chain(block, built_ins)) {
+        let held = |at: usize| block.held(&contract, at).unwrap_or(contract[at].default);
+        return Some((0..contract.len()).map(|at| (contract[at].clone(), held(at))).collect());
+    }
+    if block.kind.processor().format != Format::BuiltIn || !in_a_chain(block, built_ins) {
+        return None;
+    }
+    let alone = built_ins.chain_listed(&chain_of_one(block));
+    let held = |one: &effect_making::ChainParameter| {
+        let by_name = block.params.get(&signal::parameter_key(&one.parameter.id)).copied();
+        let by_number = || block.params.get(&one.number.to_string());
+        let placed = || by_number().map(|at| one.parameter.plain(parameters::Normalized::new(*at)));
+        by_name.or_else(placed).unwrap_or(one.parameter.default)
+    };
+    (!alone.is_empty()).then(|| alone.iter().map(|one| (one.parameter.clone(), held(one))).collect())
+}
+
 /// The parameters of the blocks in `block`, a whole chain run as one effect
 /// (its state), as that numbers them.
 pub fn in_chain(block: &Block, built_ins: &BuiltInsRef) -> Vec<effect_making::ChainParameter> {

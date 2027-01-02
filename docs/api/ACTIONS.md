@@ -1,4 +1,4 @@
-# Every action, version 1.77
+# Every action, version 1.78
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -664,8 +664,6 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `delete` | Take events' sound out: their slice cut out, the slice before drawn on. | destroys | `group`, `ids` | 1.0 |
 | `remove_span` | Take a stretch out of some (or every) track's edit lane: cut at both ends, 2 ms fades. | destroys | `group`, `span`, `tracks`? | 1.0 |
 | `fill_gaps` | Fill the silences an edit left where the recording sounds, on every track alike: a short one by the slice after reaching back into its ring, a longer one by the ring before it drawn out or played on. | changes | `group`, `where`? | 1.0 |
-| `put_back` | Put the clips that were moved since the edit back where it had them (`edit_read.moved_clips` lists them): all of them, or those over `span`, seconds, and those that went `by_ms`, as a stretch in that list says. | changes | `by_ms`?, `group`, `span`? | 1.77 |
-| `lock_in_place` | The edit is finished: every track of the group locked, so no drag, nudge, cut or quantize moves anything on it. | changes | `group`, `locked`? | 1.77 |
 | `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
 | `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
 | `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
@@ -738,7 +736,6 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
 | `no_hit` | The markers with no hit under them: where none of its class's mics hears a stroke begin. | reads | `group`, `limit`?, `span`? | 1.0 |
-| `moved_clips` | The clips that are no longer where the edit put them: how many, the stretches that went together and how far in ms (early is negative), and each clip. | reads | `group`, `limit`?, `span`? | 1.77 |
 | `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
@@ -1862,10 +1859,18 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `list_effects` | FX_LIST: the effects on a track, in chain order. | reads | `track` | 1.0 |
-| `list_effect_parameters` | FX_PARAMS: every parameter of the effect in `slot`, those whose names contain `filter`, a choice's names when `choices`. | reads | `choices`?, `filter`?, `slot` | 1.0 |
+| `list_effect_parameters` | FX_PARAMS: the parameters of the effect in `slot`: what each is at, how far it goes, its unit, its default and (one of ours) what it does. | reads | `changed`?, `choices`?, `filter`?, `slot` | 1.0 |
+| `describe_effect` | What an effect of ours can be set to, in the song or not: each setting's id, what it does, its lowest, highest, unit, default and the names of its choices. | reads | `effect`, `filter`? | 1.78 |
+| `list_effect_kinds` | The kinds of effect of our own, as `describe_effect` and `effects.add_block` call them. | reads |  | 1.78 |
 | `reload_plugin` | FX_RELOAD: swap every instance of a rebuilt bundle, in place, for one of the new build, each keeping its state, place, switches and values, while the transport runs. | changes | `path` | 1.0 |
 | `open_editor` | Open the editor window of the plug-in in `slot` (a sandboxed one's in its own process). | changes | `slot` | 1.0 |
 | `close_editor` | Close the editor window of the plug-in in `slot`. | changes | `slot` | 1.0 |
+
+## effect_settings
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_effect_settings` | Set settings of one of our own effects, as one undo step: all of them or, when one is refused, none. | changes | `settings`, `slot` | 1.78 |
 
 ## workspace
 

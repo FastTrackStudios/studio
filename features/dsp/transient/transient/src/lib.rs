@@ -11,6 +11,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Taper, Unit};
@@ -114,6 +116,11 @@ pub static TABLE: [Row; PARAMETER_COUNT] = [
 /// Every parameter, described, in [`TABLE`]'s order.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     TABLE
         .iter()
         .map(|row| Parameter::new(row.id, row.name, row.unit.clone(), row.min, row.max, row.default).with_taper(row.taper))

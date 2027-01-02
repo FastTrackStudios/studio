@@ -16,12 +16,13 @@
 
 extern crate alloc;
 
+mod about;
 mod kinds;
 pub mod profiles;
 
 use alloc::vec::Vec;
 
-use parameters::{Parameter, Unit};
+use parameters::{Parameter, Reading, Unit};
 
 pub use self::kinds::{AnalogStyle, EffectType, EngineType, TremMode, WahMode, WahSource};
 
@@ -31,6 +32,10 @@ pub const NOTE_VALUES: u32 = 21;
 /// The note value one synced cycle starts at: a quarter, as an index into
 /// `dsp_core::time::MusicalTime::ALL`.
 pub const DEFAULT_NOTE: u32 = 6;
+/// What the rate knob's two ends are, Hz (`modulation-dsp`'s
+/// `profiles::rate_hz_from`; `modulation-engine`'s tests hold them equal).
+pub const SLOWEST_HZ: f64 = 0.05;
+pub const FASTEST_HZ: f64 = 20.0;
 /// The profile a new modulator opens on.
 pub const DEFAULT_PROFILE: &str = "juno";
 /// The output trim's range, dB.
@@ -78,6 +83,11 @@ fn percent(id: &str, name: &str, default: f64) -> Parameter {
 /// number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
     let default_profile = profiles::profile_index(DEFAULT_PROFILE).unwrap_or(0);
     alloc::vec![
@@ -85,7 +95,11 @@ pub fn parameters() -> Vec<Parameter> {
             default: default_profile as f64,
             ..Parameter::choice(id::PROFILE, "Circuit", &names)
         },
-        Parameter::new(id::RATE, "Rate", Unit::Number { decimals: 2 }, 0.0, 1.0, 0.5),
+        // Held as a place, read in Hz: the same curve the circuits play.
+        Parameter::new(id::RATE, "Rate", Unit::Hertz, 0.0, 1.0, 0.5).with_reading(Reading::Between {
+            low: SLOWEST_HZ,
+            high: FASTEST_HZ,
+        }),
         percent(id::DEPTH, "Depth", 0.5),
         percent(id::MIX, "Mix", 0.5),
         Parameter::new(id::OUTPUT, "Output", Unit::Decibels, MIN_OUTPUT_DB, MAX_OUTPUT_DB, 0.0),
@@ -94,15 +108,10 @@ pub fn parameters() -> Vec<Parameter> {
         percent(id::KNOB_C, "Knob C", 0.5),
         percent(id::KNOB_D, "Knob D", 0.5),
         Parameter::toggle(id::RATE_SYNC, "Rate Sync", false),
-        Parameter::new(
-            id::RATE_NOTE,
-            "Rate Div",
-            Unit::Number { decimals: 0 },
-            0.0,
-            f64::from(NOTE_VALUES - 1),
-            f64::from(DEFAULT_NOTE)
-        )
-        .with_steps(NOTE_VALUES),
+        Parameter {
+            default: f64::from(DEFAULT_NOTE),
+            ..Parameter::choice(id::RATE_NOTE, "Rate Div", &::parameters::NOTE_VALUES)
+        },
         // Its steps are fixed too, with places left for more circuits.
         Parameter::new(
             id::ADDED,

@@ -2,6 +2,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+mod about;
+
 use alloc::{format, vec::Vec};
 use parameters::{Parameter, Taper, Unit};
 
@@ -9,6 +11,11 @@ pub const DEFAULTS: [f64; 15] = [80.107506, 0.5, 0.5, 1., 2.5, 1., 0., 0., 0., 0
 
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let pitch = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
     let notes = (21..=63).map(|m| format!("{}{}", pitch[m % 12], m / 12 - 1)).collect();
     let choice = |names: &[&str]| Unit::Choice(names.iter().map(|s| (*s).into()).collect());
