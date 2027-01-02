@@ -16,6 +16,9 @@ pub const NARROW: f64 = 600.0;
 /// How tall the line is.
 pub const LINE: f64 = 52.0;
 
+/// What locking says it does.
+const LOCK: &str = "The edit is finished: nothing moves its clips from now on";
+
 /// How tall its parts are, pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Sizes {
@@ -91,6 +94,9 @@ pub fn Judging(
     onaccept: EventHandler<()>,
     onback: EventHandler<()>,
     onother: EventHandler<()>,
+    /// Nothing is left to hear: the finished edit locked in place.
+    #[props(default)]
+    onlock: Option<EventHandler<()>>,
 ) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
@@ -170,10 +176,15 @@ pub fn Judging(
             }
             div {
                 style: "flex:none; height:{foot}px; box-sizing:border-box; padding:0 8px; display:flex; align-items:center; gap:4px; border-top:1px solid {chrome.border.css()};",
-                Press { name: "Put back as recorded", word: "Put back", off: !any, tall: sheet, onpress: move |()| onback.call(()) }
-                Press { name: "To the other line", word: "Other line", off: !other, tall: sheet, onpress: move |()| onother.call(()) }
-                div { style: "flex:1 1 0;" }
-                Press { name: "Accept", word: "Accept", on: any, off: !any, tall: sheet, onpress: move |()| onaccept.call(()) }
+                if let Some(onlock) = onlock.filter(|_| count == 0 && !working) {
+                    div { style: "flex:1 1 0;" }
+                    Press { name: LOCK, word: "Lock in place", tall: sheet, onpress: move |()| onlock.call(()) }
+                } else {
+                    Press { name: "Put back as recorded", word: "Put back", off: !any, tall: sheet, onpress: move |()| onback.call(()) }
+                    Press { name: "To the other line", word: "Other line", off: !other, tall: sheet, onpress: move |()| onother.call(()) }
+                    div { style: "flex:1 1 0;" }
+                    Press { name: "Accept", word: "Accept", on: any, off: !any, tall: sheet, onpress: move |()| onaccept.call(()) }
+                }
             }
         }
     }
@@ -191,6 +202,9 @@ pub fn JudgeLine(
     onstep: EventHandler<bool>,
     onaccept: EventHandler<()>,
     onback: EventHandler<()>,
+    /// As the list's.
+    #[props(default)]
+    onlock: Option<EventHandler<()>>,
 ) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
@@ -224,8 +238,12 @@ pub fn JudgeLine(
                 }
             }
             Press { name: "Next place", icon: icon::NEXT, off: none, tall: true, onpress: move |()| onstep.call(true) }
-            Press { name: "Put back as recorded", icon: icon::PUT_BACK, off: !any, tall: true, onpress: move |()| onback.call(()) }
-            Press { name: "Accept", icon: icon::ACCEPT, on: any, off: !any, tall: true, onpress: move |()| onaccept.call(()) }
+            if let Some(onlock) = onlock.filter(|_| none && !working) {
+                Press { name: LOCK, word: "Lock in place", tall: true, onpress: move |()| onlock.call(()) }
+            } else {
+                Press { name: "Put back as recorded", icon: icon::PUT_BACK, off: !any, tall: true, onpress: move |()| onback.call(()) }
+                Press { name: "Accept", icon: icon::ACCEPT, on: any, off: !any, tall: true, onpress: move |()| onaccept.call(()) }
+            }
         }
     }
 }

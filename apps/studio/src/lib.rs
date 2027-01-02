@@ -94,6 +94,7 @@ pub mod hosted;
 pub mod hub;
 pub mod ignition_arrangement;
 pub mod ignition_window;
+mod in_place;
 mod insert_compare;
 mod insert_media;
 /// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.

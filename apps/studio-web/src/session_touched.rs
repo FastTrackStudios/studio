@@ -621,6 +621,7 @@ pub fn TouchedSession(
         keyboard: None,
         show: None,
         show_buttons: None,
+        kits: None,
     };
     // A rig among a strip's effects: over the pages, which are there as they were left.
     let mut rig = use_signal(|| None::<effect_chains::BlockId>);

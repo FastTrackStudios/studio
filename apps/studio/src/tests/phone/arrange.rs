@@ -48,6 +48,51 @@ pub(super) fn is_used_by_finger(run: &mut Run, setlist: &str) {
     // Back at it, it's followed again.
     run.harness.swipe("Phone", (90.0, 400.0), (300.0, 0.0), 12).expect("a swipe back");
     run.until("followed again", Duration::from_secs(5), |run| view(run).follow);
+    many_clips_slid_are_said(run);
+}
+
+/// Twelve clips on one track moved a little at once: said over the foot,
+/// with an Undo a finger can press, and gone with it.
+fn many_clips_slid_are_said(run: &mut Run) {
+    use item::{Item, ItemAction, ItemId};
+    use track::{Track, TrackAction, TrackId};
+
+    let on = TrackId(9_500);
+    let clips = || (0..12).map(|n| Item::new(ItemId(95_000 + n), on, "audio", n as f64, 1.0));
+    let act = |run: &mut Run, actions: Vec<actions::Action>| {
+        let phone = &mut run.harness.people[0];
+        let screen = phone.screen.clone();
+        phone.window.in_runtime(|| screen.run_actions(actions));
+    };
+    let track = Track::new(on, "Percussion");
+    let made = std::iter::once(TrackAction::AddTrack { track }.into());
+    act(run, made.chain(clips().map(|item| ItemAction::AddItem { item }.into())).collect());
+    run.run_for(Duration::from_millis(200));
+    assert!(!run.has("[data-testid=just-moved]"), "clips added are no slip");
+    let slid = clips().map(|item| {
+        ItemAction::MoveItem {
+            id: item.id,
+            track: on,
+            position: item.position + 0.262,
+        }
+        .into()
+    });
+    act(run, slid.collect());
+    run.until("what moved", Duration::from_secs(3), |run| run.has("[data-testid=just-moved]"));
+    run.shot("just-moved");
+    let (x, _, w, h) = run.window().find("[data-testid=undo-move]").expect("its Undo");
+    assert!(h >= 44. && x + w <= SCREEN.0 as f32, "a finger's: {w} by {h} at {x}");
+    run.tap("[data-testid=undo-move]");
+    run.until("it gone", Duration::from_secs(3), |run| !run.has("[data-testid=just-moved]"));
+    let at = |run: &Run| {
+        let project = run.harness.people[0].screen.project.peek();
+        project.items.get(ItemId(95_003)).map(|item| item.position)
+    };
+    assert_eq!(at(run), Some(3.0));
+    // The list of kits is under "\u{2022}\u{2022}\u{2022}", and empty with none edited.
+    let taken = [TrackAction::RemoveTrack { id: on }.into()];
+    act(run, taken.into());
+    run.run_for(Duration::from_millis(200));
 }
 
 /// Both sides of the splitter are laid out against the same scrolling rows.

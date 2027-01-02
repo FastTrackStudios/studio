@@ -530,6 +530,10 @@ impl Engine {
             .edit(song.clone(), edit.clone())
             .map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
+        if matches!(edit, editing::EditRequest::PutBack { .. }) {
+            // Moved as a hand moves them: what goes with them goes along.
+            item_editing::carry_plain_moves(&project, &mut actions);
+        }
         if matches!(edit, editing::EditRequest::Level { .. }) {
             actions.extend(editing_engine::levels::level_actions(&project, &song, &outcome.levels).map_err(actions::Refusal::Edit)?);
         }
@@ -720,7 +724,7 @@ impl From<EngineError> for actions::Refusal {
 }
 
 /// An edit's outcome as the project's actions, in the order the editing
-/// contract applies them: comping, then items, then editing.
+/// contract applies them: comping, then items, then editing, then tracks.
 pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     let comping = outcome.comping.iter().map(|(track, action)| {
         ProjectAction::Lanes(project::lanes::LaneAction {
@@ -730,7 +734,8 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     });
     let items = outcome.items.iter().cloned().map(ProjectAction::Item);
     let editing = outcome.editing.iter().cloned().map(ProjectAction::Editing);
-    comping.chain(items).chain(editing).collect()
+    let tracks = outcome.tracks.iter().cloned().map(ProjectAction::Track);
+    comping.chain(items).chain(editing).chain(tracks).collect()
 }
 
 /// What whoever asks for `action` is told of it, when it does otherwise
