@@ -1065,7 +1065,7 @@ fn built_in(
                 controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
             }
             let another = (making.rendering == effect_making::Rendering::Live)
-                .then(|| crate::sampler::another(&controller, rate, placement.cloned(), another_told));
+                .then(|| super::sampler::another(&controller, rate, placement.cloned(), another_told));
             let kept = std::sync::Arc::clone(&controller);
             Ok(Made {
                 compressor_meters: None,

@@ -12,6 +12,9 @@
 pub mod built_in_effects;
 /// Its name in the desktop's own assembly, where `signal.rs` finds it beside it.
 pub use built_in_effects as effects;
+/// Another instrument for a sampler that plays: `effects.rs` finds it beside it.
+#[path = "../../../desktop-assembly/src/sampler.rs"]
+pub mod sampler;
 
 #[path = "../../../desktop-assembly/src/rig.rs"]
 pub mod rig;
