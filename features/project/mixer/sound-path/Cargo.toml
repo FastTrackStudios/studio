@@ -1,0 +1,29 @@
+[package]
+name = "sound-path"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What a track's sound goes through on its way to the master: every trim, EQ, send and fader, read off the song at one time"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+edit-classes-dsp.workspace = true
+editing.workspace = true
+effect-chains.workspace = true
+eq.workspace = true
+eq-dsp.workspace = true
+mixer-view-model.workspace = true
+project.workspace = true
+render.workspace = true
+routing.workspace = true
+signal.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+automation.workspace = true
+curve.workspace = true
+mixer.workspace = true
+parameters.workspace = true

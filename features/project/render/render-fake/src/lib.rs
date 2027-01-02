@@ -132,6 +132,11 @@ impl Listening for FakeListening {
         })
     }
 
+    fn trace_sound(&self, request: render::TraceSound) -> Result<render::SoundTraced, ListenError> {
+        request.check()?;
+        Ok(render::SoundTraced::of(request.at, render::Bands::Third.centres(), Vec::new()))
+    }
+
     fn measure_sections(&self) -> Result<render::SectionsMeasured, ListenError> {
         Ok(render::SectionsMeasured {
             measured: Vec::new(),

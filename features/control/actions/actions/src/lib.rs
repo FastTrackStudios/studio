@@ -2854,6 +2854,7 @@ actions! {
         AlignMics "align_mics" Reads,
         MeasureMix "measure_mix" Reads,
         Compare "compare" Reads,
+        TraceSound "trace_sound" Reads,
         CompareSounds "compare_sounds" Reads,
         MeasureSections "measure_sections" Reads,
         RenderPoints "render_points" Reads,

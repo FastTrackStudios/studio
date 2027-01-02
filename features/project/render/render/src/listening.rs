@@ -1103,6 +1103,14 @@ pub enum ListenAction {
     Listen(Listen),
     /// Compare a proposed mix on an offline copy.
     Compare(Compare),
+    /// What's between tracks' sounds and the master, added up, read off the
+    /// song at one time: every gain (trim, EQ output, sends, faders with
+    /// their automation, folders and buses) and one curve of every EQ on the
+    /// way, with each one's share; the other layers of the same drum beside
+    /// it, and the ranges several EQs boost or cut together. Findings in
+    /// words first. Effects whose gain follows the level, and plug-ins, are
+    /// named and left out. It renders nothing and changes nothing.
+    TraceSound(crate::TraceSound),
     /// Two of the song, an export and any sound file, lined up in time and at
     /// the same loudness: what differs in words first, then loudness, tone in
     /// thirds of an octave, width, mono and punch (how far the hits stand
@@ -1241,6 +1249,7 @@ impl ListenAction {
                 _ => Ok(()),
             },
             ListenAction::Listen(listen) => listen.check(),
+            ListenAction::TraceSound(trace) => trace.check(),
             ListenAction::CompareSounds(compare) => compare.check(),
             ListenAction::ListenHits(hits) => hits.check(),
             ListenAction::AlignMics(align) => align.check(),
@@ -1344,6 +1353,9 @@ pub trait Listening {
     fn listen(&self, request: Listen) -> Result<Heard, ListenError>;
 
     fn listen_hits(&self, request: ListenHits) -> Result<HitsHeard, ListenError>;
+
+    /// [`ListenAction::TraceSound`].
+    fn trace_sound(&self, request: crate::TraceSound) -> Result<crate::SoundTraced, ListenError>;
 
     /// [`ListenAction::CompareSounds`].
     fn compare_sounds(&self, request: crate::CompareSounds) -> Result<crate::SoundsCompared, ListenError>;

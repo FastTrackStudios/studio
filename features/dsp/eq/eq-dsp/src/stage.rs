@@ -322,6 +322,77 @@ pub fn output_gain(db: f64) -> f64 {
     dsp_core::audio::db::db_to_linear(db)
 }
 
+/// The bands' summed response, dB, at each of `hz`: every band that's on,
+/// as the parametric engine designs it at `rate`. `value` is a parameter's
+/// plain value by its id, or the fallback it's given. Output gain, auto gain
+/// and what a dynamic band does with the level aren't in it.
+pub fn bands_db(value: &dyn Fn(&str, f64) -> f64, rate: f64, hz: &[f64]) -> Vec<f64> {
+    let bands = (0..BANDS)
+        .filter_map(|band| {
+            let of = |id: &str, fallback: f64| value(&eq::band_id(id, band), fallback);
+            let (is_on, shape, freq, _) = eq::band_default(band);
+            if of(id::BAND_ON, f64::from(u8::from(is_on))) < 0.5 || of(id::BAND_BYPASS, 0.0) > 0.5 {
+                return None;
+            }
+            Some(CanonicalBandConfig {
+                used: true,
+                enabled: true,
+                freq_hz: of(id::BAND_FREQ, freq).min(rate * 0.49),
+                gain_db: of(id::BAND_GAIN, 0.0),
+                q: band_q(of(id::BAND_Q, 1.0)),
+                shape: of(id::BAND_SHAPE, shape as f64).round() as u32,
+                slope: of(id::BAND_SLOPE, 2.0),
+                placement: Placement::from_index(of(id::BAND_PLACEMENT, 0.).round() as u32),
+                stream: 0,
+            })
+        })
+        .collect::<Vec<_>>();
+    let mode = crate::PhaseMode::from_params(
+        value(id::PHASE_MODE, 0.).round() as usize,
+        value(id::LINEAR_PHASE_RES, 1.).round() as usize,
+    );
+    let interaction = crate::ProportionalQ::from_index(value(id::PROPORTIONAL_Q, 0.).round() as usize);
+    crate::host::response_db(&bands, rate, mode, interaction, gain_scale(value(id::GAIN_SCALE, 100.)), hz)
+}
+
+/// What a stage set to `values` does at each of `hz`, dB, whichever model
+/// plays: [`bands_db`], or the hardware's filters. Its output gain, a
+/// model's drive and trim, and auto gain aren't in it.
+#[must_use]
+pub fn curve_db(values: &Values, rate: f64, hz: &[f64]) -> Vec<f64> {
+    let hardware = |settings| HardwareEqModel::new(rate, settings).magnitude_response_db(hz);
+    let v = &values.0;
+    match values.model() {
+        1 => hardware(HardwareEqSettings::Pultec(pultec(v))),
+        2 => Neve1073Model::new(rate, neve(v)).magnitude_response_db(hz),
+        3 => hardware(HardwareEqSettings::Api(api(v))),
+        model @ (4 | 5) => hardware(HardwareEqSettings::Ssl(ssl(v, model == 4))),
+        _ => bands_db(
+            &|id, fallback| {
+                // `gain_3`, or a global's own name.
+                let (name, band) = id.rsplit_once('_').map_or((id, None), |(name, n)| (name, n.parse::<usize>().ok()));
+                match (name, band) {
+                    (id::BAND_ON, Some(band)) => f64::from(u8::from(values.sounds(band - 1))),
+                    (id::BAND_BYPASS, Some(_)) => 0.0,
+                    (_, Some(band)) => eq::BAND_IDS
+                        .iter()
+                        .position(|known| *known == name)
+                        .map_or(fallback, |field| v[STAGE_PARAMETERS + (band - 1) * BAND_PARAMETERS + field]),
+                    (_, None) => match id {
+                        id::GAIN_SCALE => v[GAIN_SCALE],
+                        id::PHASE_MODE => v[PHASE_MODE],
+                        id::LINEAR_PHASE_RES => v[LINEAR_PHASE_RES],
+                        id::PROPORTIONAL_Q => v[PROPORTIONAL_Q],
+                        _ => fallback,
+                    },
+                }
+            },
+            rate,
+            hz,
+        ),
+    }
+}
+
 /// The parametric engine's half of the shell's `sync_params`.
 fn parametric(eq: &mut CanonicalEq, values: &Values) {
     let v = &values.0;
