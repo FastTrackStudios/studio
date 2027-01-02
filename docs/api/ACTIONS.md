@@ -1815,15 +1815,15 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `listen` | LISTEN (and LISTEN_BLOCK: a block's two points). | reads |  | 1.0 |
+| `listen` | Render a stretch, a few seconds at best, and measure each point: a track before its effects, between any two, after them, or after its fader. | reads |  | 1.0 |
 | `listen_hits` | A drum's hits cut out of the mix where they play, at the drum's folder (`sum`) and at each mic: level, attack, and how long the low note, the body and the attack each ring, ms to 20 dB down, followed for up to 8 s but never into the next hit. | reads |  | 1.0 |
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
-| `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
-| `compare` | Compare a proposed mix on an offline copy. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
+| `measure_mix` | Render a stretch of the whole mix and measure each of `tracks`, and the master: loudness (LUFS), true peak (dBTP), crest and spectrum, after the fader unless `post_fader` is false. | reads |  | 1.0 |
+| `compare` | Whether a change helps: a stretch before and after `change`, both at the same loudness. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
 | `trace_sound` | What's between tracks' sounds and the master, added up, read off the song at one time: every gain (trim, EQ output, sends, faders with their automation, folders and buses) and one curve of every EQ on the way, with each one's share; the other layers of the same drum beside it, and the ranges several EQs boost or cut together. | reads | `alone`?, `at`?, `tracks` | 1.80 |
 | `compare_sounds` | Two of the song, an export and any sound file, lined up in time and at the same loudness: what differs in words first, then loudness, tone in thirds of an octave, width, mono and punch (how far the hits stand out), overall and in each section. | reads | `a`?, `b`, `sections`?, `span`? | 1.76 |
-| `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
-| `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
+| `measure_sections` | Each of the song's sections (its regions): how loud, whether it's one of the loud ones, and whether it's sung. | reads |  | 1.0 |
+| `render_points` | Write what's heard at each point over a stretch to a file of its own, for a person to listen to: 48 kHz, 32-bit float, stereo WAV, with its loudness. | reads |  | 1.0 |
 | `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |
 | `open_live_tap` | LISTEN_LIVE `on: true`. | reads | `keep_s`?, `point` | 1.0 |
 | `close_live_tap` | LISTEN_LIVE `on: false`. | reads | `point` | 1.0 |
