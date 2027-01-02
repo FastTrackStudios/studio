@@ -347,10 +347,13 @@ class AgainstTheBase(unittest.TestCase):
         return checks, calls, logs / "failures.json"
 
     def against(self, data, outcomes, state="failure"):
+        import os
         import tempfile
+        from unittest import mock
         saved = pv.stream
         try:
-            with tempfile.TemporaryDirectory() as tmp:
+            # However full this machine's disk is: how much is free has its own tests.
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, PR_VERIFY_IGNORE_DISK="1"):
                 checks, calls, failures = self.checks(tmp, data, outcomes)
                 red = pv.Step("tests", state, "582 passed, 4 failed", output="boom")
                 checks.against_base(red, failures, (582, 4, 0))
