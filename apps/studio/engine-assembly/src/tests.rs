@@ -18,6 +18,7 @@ mod clips;
 mod connect_ableton;
 mod device;
 mod device_hosts;
+mod drum_hits;
 mod ears;
 mod editing;
 mod effects;

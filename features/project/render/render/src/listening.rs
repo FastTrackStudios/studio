@@ -15,7 +15,7 @@
 //!
 //! A comparison applies its batch only to a frozen song. The existing
 //! alignment reads leave the actual edits to mixer and insert actions.
-use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeSet, string::String, vec, vec::Vec};
 
 use marker::MarkId;
 use schemars::JsonSchema;
@@ -353,8 +353,15 @@ pub struct Heard {
     pub rendered: HowRendered,
 }
 
-/// The longest a hit's window reaches after it, ms (`listen.rs:71`).
-pub const MAX_HIT_WINDOW_MS: f64 = 400.0;
+/// The longest a hit is followed after it, ms: a cymbal's ring.
+pub const MAX_HIT_WINDOW_MS: f64 = 8_000.0;
+/// How far a hit is followed unless asked, ms: a tom's ring.
+pub const HIT_WINDOW_MS: f64 = 2_500.0;
+/// The longest stretch of each hit that is averaged and lined up, ms
+/// (`listen.rs:71`).
+pub const MAX_AVERAGED_MS: f64 = 400.0;
+/// A hit's fade is read until this long before the next, ms.
+pub const BEFORE_NEXT_HIT_MS: f64 = 10.0;
 /// How far before a hit its window starts unless asked, ms.
 pub const HIT_PRE_MS: f64 = 10.0;
 
@@ -370,18 +377,50 @@ pub struct ListenHits {
     /// What the others are read against; none: the first close mic.
     #[serde(default)]
     pub reference: Option<TrackId>,
-    /// Where each hit is, seconds (the piece's hit markers).
+    /// Where each hit is, seconds. Or name them with `of`.
+    #[serde(default)]
     pub hits: Vec<f64>,
+    /// The hits by name instead of by time: this drum's, in this section.
+    #[serde(default)]
+    pub of: Option<HitsOf>,
+    /// Other hits a fade must end before, seconds (those of the same drum
+    /// that aren't asked about). Found by themselves with `of`.
+    #[serde(default)]
+    pub others: Vec<f64>,
+    /// Edits tried on a copy of the song (mixer and routing edits, a
+    /// block's parameters and bypass): the same hits are read before and
+    /// after them, in `change`. The song itself isn't changed.
+    #[serde(default)]
+    pub change: Vec<action_call::Call>,
     /// Where the mics are read (the sum is read as it adds them, pre-fx).
     #[serde(default)]
     pub at: Tap,
     #[serde(default = "hit_pre_ms")]
     pub window_pre_ms: f64,
-    /// After each hit, ms; none: the usual gap to the next hit, at most 400.
+    /// How far each hit is followed, ms, at most 8000; none: 2500. It
+    /// always ends before the next hit. (The averaged figures take at most
+    /// 400 ms of it, and at most the usual gap to the next hit.)
     #[serde(default)]
     pub window_ms: Option<f64>,
     #[serde(default)]
     pub exact: bool,
+}
+
+/// The hits of a drum where the song plays them: what its drum edit found
+/// (where each stroke plays now), else its hit items and hit markers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HitsOf {
+    /// `Kick`, `Snare`, `Tom 2`, or `Toms` for every tom; none: the drum
+    /// `sum` is named for.
+    #[serde(default)]
+    pub drum: Option<String>,
+    /// Only those in every section of this name.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Only those between two places.
+    #[serde(default)]
+    pub range: Option<ListenRange>,
 }
 
 fn hit_pre_ms() -> f64 {
@@ -399,8 +438,21 @@ fn check_hits(hits: &[f64]) -> Result<(), ListenError> {
 }
 
 impl ListenHits {
+    /// How far each hit is followed, s.
+    #[must_use]
+    pub fn reach_s(&self) -> f64 {
+        self.window_ms.unwrap_or(HIT_WINDOW_MS) / 1000.0
+    }
+
     pub fn check(&self) -> Result<(), ListenError> {
-        check_hits(&self.hits)?;
+        match &self.of {
+            Some(_) if !self.hits.is_empty() => return Err(ListenError::HitsTwice),
+            Some(_) => {}
+            None => check_hits(&self.hits)?,
+        }
+        if let Some(at) = self.others.iter().find(|at| !at.is_finite()) {
+            return Err(ListenError::NotATime { at: *at });
+        }
         self.at.check()?;
         let pre_ok = self.window_pre_ms.is_finite() && self.window_pre_ms >= 0.0;
         let window_ok = self.window_ms.is_none_or(|ms| ms > 0.0 && ms <= MAX_HIT_WINDOW_MS);
@@ -422,7 +474,9 @@ pub struct AveragedHit {
     pub rms_db: f64,
     /// From 10 % to 90 % of its peak.
     pub attack_ms: f64,
-    /// From its peak until 20 dB down; none if longer than the window.
+    /// From its peak until 20 dB down, the whole sound at once; none if
+    /// longer than the averaged stretch (at most 400 ms): see `fades`,
+    /// which follow each hit further, a range at a time.
     pub decay_20db_ms: Option<f64>,
     /// The first 50 ms.
     pub head: Spectrum,
@@ -433,11 +487,98 @@ pub struct AveragedHit {
     pub spread: (f64, f64, f64),
 }
 
+/// The part of a hit's sound a fade is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HitRange {
+    /// Everything.
+    Whole,
+    /// Half an octave each side of the drum's lowest strong note.
+    Note,
+    /// From an octave above the note (100 Hz without one) to 2 kHz.
+    Body,
+    /// From 2 to 12 kHz: the stick, and the wires and bronze.
+    Attack,
+}
+
+/// How a range of a hit fades: each hit read on its own from its own
+/// loudest moment until just before the next hit, then the middle one of
+/// them (the median). Relative to its own peak, so a level change alone
+/// changes none of it but `peak_db`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Fade {
+    pub range: HitRange,
+    pub from_hz: f64,
+    pub to_hz: f64,
+    /// Its loudest 10 ms (RMS; longer for a low note: two of its cycles), dBFS.
+    pub peak_db: f64,
+    /// From there until 20 dB down, ms. None: most hits don't fall that far
+    /// before the next one or the window's end.
+    pub fade_20db_ms: Option<f64>,
+    /// How far it falls in the time there is, dB.
+    pub falls_db: f64,
+    /// How fast, dB a second, over its first 20 dB (or what there is, from
+    /// 6 dB): how to compare rings that are cut off. None: it falls less.
+    pub db_per_second: Option<f64>,
+}
+
+/// Hits about as loud as each other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct HitGroup {
+    /// Where they are, seconds.
+    pub hits: Vec<f64>,
+    /// Their own peaks, averaged, dBFS.
+    pub peak_db: f64,
+    pub hit: AveragedHit,
+    pub fades: Vec<Fade>,
+}
+
+/// How a range's fade changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FadeChange {
+    pub range: HitRange,
+    /// Against the whole hit's own change of level: how much more of this
+    /// range there is, dB.
+    pub level_db: f64,
+    /// Longer is positive. None when either has no fade time.
+    pub fade_20db_ms: Option<f64>,
+    /// Faster is positive.
+    pub db_per_second: Option<f64>,
+}
+
+/// What a change did to the soft hits, or the loud ones.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GroupChanged {
+    /// Their level, after less before, dB. Taken out of the fades' levels.
+    pub level_db: f64,
+    pub fades: Vec<FadeChange>,
+}
+
+/// The same hits after the change, and what it did to them at the sum.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct HitsChanged {
+    /// The hits' level in the sum, after less before, dB. Taken out of
+    /// every other difference here.
+    pub level_db: f64,
+    pub peak_db: f64,
+    pub attack_ms: f64,
+    /// The first 50 ms and the rest, in `bands_hz`, at matched level, dB.
+    pub head_db: Vec<f64>,
+    pub tail_db: Vec<f64>,
+    pub fades: Vec<FadeChange>,
+    /// The soft and the loud hits, the same ones as before the change.
+    pub soft: Option<GroupChanged>,
+    pub loud: Option<GroupChanged>,
+    /// Everything read again after it, at its own level.
+    pub after: Box<HitsHeard>,
+}
+
 /// One mic of the piece, against the reference and in the sum.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MicHit {
     pub track: TrackId,
     pub hit: AveragedHit,
+    pub fades: Vec<Fade>,
     /// Positive: late. Found on the attack, −2 to 30 ms.
     pub offset_samples: i32,
     pub offset_ms: f64,
@@ -458,11 +599,27 @@ pub struct MicHit {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct HitsHeard {
     pub bands_hz: Vec<f64>,
+    /// The hits read, seconds, and how many of them had room for a fade
+    /// (at least 60 ms before the next).
+    pub hits: Vec<f64>,
+    pub followed: u32,
+    /// The drum's lowest strong note, Hz, as the sum has it; none: it has
+    /// none (a cymbal), and then `note` isn't among the fades.
+    pub note_hz: Option<f64>,
     pub sum: AveragedHit,
+    /// How each range of the sum rings out.
+    pub fades: Vec<Fade>,
+    /// The soft and the loud hits apart, at the sum: none when the hits are
+    /// all about as loud (less than 4 dB between the two groups).
+    pub soft: Option<HitGroup>,
+    pub loud: Option<HitGroup>,
     /// The sum's level, the mics' powers added, and the difference (negative: they cancel), dB.
     pub coherence: (f64, f64, f64),
     pub mics: Vec<MicHit>,
     pub rendered: HowRendered,
+    /// With a `change`: the same hits after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<HitsChanged>,
 }
 
 /// The widest move an alignment looks at unless asked, ms.
@@ -1096,7 +1253,15 @@ pub enum ListenAction {
     /// words first. Effects whose gain follows the level, and plug-ins, are
     /// named and left out. It renders nothing and changes nothing.
     TraceSound(crate::TraceSound),
-    /// LISTEN_HITS.
+    /// A drum's hits cut out of the mix where they play, at the drum's
+    /// folder (`sum`) and at each mic: level, attack, and how long the low
+    /// note, the body and the attack each ring, ms to 20 dB down, followed
+    /// for up to 8 s but never into the next hit. Give the hits as seconds,
+    /// or as `of`: {"drum": "Tom 1", "section": "Chorus"}. Soft and loud
+    /// hits are also read apart. With `change` (mixer, routing and block
+    /// parameter edits, tried on a copy) the same hits are read again after
+    /// it and held against the first at matched level. It reads the piece
+    /// alone: what other drums leak into its mics is part of its sound.
     ListenHits(ListenHits),
     /// LISTEN_ALIGN, without `apply`.
     AlignMics(AlignMics),
@@ -1283,7 +1448,9 @@ pub enum ListenError {
     NoHits,
     #[error("{at} isn't a time")]
     NotATime { at: f64 },
-    #[error("a hit's window is from 0 ms before, and up to 400 ms after")]
+    #[error("give the hits as times (`hits`) or by name (`of`), not both")]
+    HitsTwice,
+    #[error("a hit's window is from 0 ms before, and up to 8000 ms after")]
     BadWindow,
     #[error("an all-pass section is 30 to 400 Hz with a Q from 0.5 to 2")]
     BadAllPass { section: AllPass },

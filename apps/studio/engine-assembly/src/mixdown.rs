@@ -131,6 +131,7 @@ impl EngineMixdown {
 }
 
 /// A song as it was at one moment: a [`Mixdown`] nothing changes.
+#[derive(Clone)]
 pub(crate) struct SongAsItWas {
     device_busy: Arc<dyn Fn() -> bool + Send + Sync>,
     pub(crate) alerts: Arc<failures::Alerts>,

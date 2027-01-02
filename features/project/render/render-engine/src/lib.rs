@@ -33,9 +33,12 @@ pub mod delivery;
 pub mod files;
 pub mod hits;
 pub mod levels;
+mod listen_hits;
+pub use self::listen_hits::before_and_after;
 pub mod live;
 pub mod measure;
 pub mod pad;
+pub mod ring;
 mod space;
 pub mod stats;
 
@@ -601,67 +604,12 @@ impl Listening for RenderEngine {
 
     fn listen_hits(&self, request: ListenHits) -> Result<HitsHeard, ListenError> {
         request.check()?;
-        let started = Instant::now();
-        let (pre, post) = (hits::pre_s(&request), hits::post_s(&request.hits, request.window_ms));
-        let mics = self.mics(request.sum, &request.mics)?;
-        let span = hits_span(&request.hits, pre, post);
-        let sum = self.windows(
-            Point {
-                track: request.sum,
-                at: Tap::PreFx,
-            },
-            span,
-            &request.hits,
-            pre,
-            post,
-        )?;
-        let windows: Vec<hits::Windows> = mics
-            .iter()
-            .map(|mic| {
-                self.windows(
-                    Point {
-                        track: *mic,
-                        at: request.at.clone(),
-                    },
-                    span,
-                    &request.hits,
-                    pre,
-                    post,
-                )
-            })
-            .collect::<Result<_, _>>()?;
-        let averages: Vec<Vec<f64>> = windows.iter().map(hits::Windows::average).collect();
-        let reference = request.reference.and_then(|r| mics.iter().position(|m| *m == r)).unwrap_or(0);
-        let rate = self.mix.rate();
-        let figures = hits::mic_figures(&averages, reference, rate, sum.pre);
-        let sum_power = averages_power(&[sum.average()]);
-        let mics_power: f64 = averages.iter().map(|a| averages_power(std::slice::from_ref(a))).sum();
-        let ms = |samples: i32| f64::from(samples) * 1000.0 / f64::from(rate);
-        Ok(HitsHeard {
-            bands_hz: render::Bands::Octave.centres(),
-            sum: hits::averaged(&sum),
-            coherence: (db(sum_power), db(mics_power), db(sum_power) - db(mics_power)),
-            mics: mics
-                .iter()
-                .zip(&windows)
-                .zip(figures)
-                .map(
-                    |((track, windows), (lag, clear, inverted, correlation, against_rest, without_db, share))| render::MicHit {
-                        track: *track,
-                        hit: hits::averaged(windows),
-                        offset_samples: lag,
-                        offset_ms: ms(lag),
-                        offset_clear: clear,
-                        inverted,
-                        correlation,
-                        against_rest,
-                        without_db,
-                        share,
-                    },
-                )
-                .collect(),
-            rendered: how(Answered::Rendered, mics.len() as u32 + 1, 0, span.seconds(), started),
-        })
+        if request.of.is_some() || !request.change.is_empty() {
+            return Err(ListenError::NotYet {
+                why: "hits by name, and a change to them, are worked out where the song is open".into(),
+            });
+        }
+        self.hits_heard(&request, None).map(|(heard, _)| heard)
     }
 
     fn align_mics(&self, request: AlignMics) -> Result<Alignment, ListenError> {

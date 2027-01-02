@@ -83,42 +83,45 @@ impl Engine {
         }
     }
 
+    /// `song` with `change` made to a copy: edits of the mix alone.
+    pub(crate) fn tried(&self, song: &ProjectState, change: Vec<action_call::Call>) -> Result<ProjectState, render::ListenError> {
+        let failed = |why: String| render::ListenError::Failed { why };
+        let actions = change
+            .into_iter()
+            .map(actions::Action::from_call)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|why| failed(why.to_string()))?;
+        // A read must never introduce files or load a new plug-in on
+        // behalf of someone who can only measure the current song.
+        for action in &actions {
+            let name = action.name();
+            if !matches!(name.contract, "mixer" | "routing")
+                && !matches!(name.to_string().as_str(), "effects.set_block_parameter" | "effects.bypass_block")
+            {
+                return Err(failed(format!(
+                    "cannot compare {name}: use mixer or routing edits, block parameters or bypass"
+                )));
+            }
+        }
+        let mut complete = true;
+        let proposed = self
+            .try_each(song.clone(), None, &actions, None, |_, state| match state {
+                Some(_) => (),
+                None => complete = false,
+            })
+            .map_err(|why| failed(why.to_string()))?;
+        if !complete {
+            return Err(failed("a change could not be tried on the copy".into()));
+        }
+        Ok(proposed)
+    }
+
     /// Freeze the song and the plug-in state once for both exact passes.
     fn compare_mix(&self, request: render::Compare) -> Result<serde_json::Value, render::ListenError> {
-        use render::{ListenError, ListenPlace};
-        let failed = |why: String| ListenError::Failed { why };
+        use render::ListenError;
         let frozen = self.mixdown.as_it_is();
         let song = &frozen.state;
-        let resolve = |place: &ListenPlace, end: bool| -> Result<f64, ListenError> {
-            let unique = |name: &str, mut times: Vec<f64>| {
-                if times.len() != 1 {
-                    return Err(failed(format!(
-                        "expected one marker or section named {name:?}, found {}",
-                        times.len()
-                    )));
-                }
-                Ok(times.remove(0))
-            };
-            match place {
-                ListenPlace::Seconds(s) => Ok(*s),
-                ListenPlace::Bar { bar } if *bar >= 1 => Ok(song.tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(*bar, 0, 1)).0),
-                ListenPlace::Bar { .. } => Err(failed("bars start at one".into())),
-                ListenPlace::Marker { marker } => unique(
-                    marker,
-                    song.marks.markers().iter().filter(|m| m.name == *marker).map(|m| m.at).collect(),
-                ),
-                ListenPlace::Section { section } => unique(
-                    section,
-                    song.marks
-                        .regions()
-                        .iter()
-                        .filter(|m| m.name == *section)
-                        .map(|m| if end { m.end } else { m.start })
-                        .collect(),
-                ),
-            }
-        };
-        let span = render::Span::new(resolve(&request.span.from, false)?, resolve(&request.span.to, true)?);
+        let span = span_of(song, &request.span)?;
         let source = request.source.unwrap_or(render::Hears::Master);
         let check = |track| song.tracks.get(track).map(|_| ()).ok_or(ListenError::NoSuchTrack { track });
         match &source {
@@ -138,35 +141,7 @@ impl Engine {
         let after = if request.change.is_empty() {
             song.clone()
         } else {
-            let actions = request
-                .change
-                .into_iter()
-                .map(actions::Action::from_call)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|why| failed(why.to_string()))?;
-            // A read must never introduce files or load a new plug-in on
-            // behalf of someone who can only measure the current song.
-            for action in &actions {
-                let name = action.name();
-                if !matches!(name.contract, "mixer" | "routing")
-                    && !matches!(name.to_string().as_str(), "effects.set_block_parameter" | "effects.bypass_block")
-                {
-                    return Err(failed(format!(
-                        "cannot compare {name}: use mixer or routing edits, block parameters or bypass"
-                    )));
-                }
-            }
-            let mut complete = true;
-            let proposed = self
-                .try_each(song.clone(), None, &actions, None, |_, state| match state {
-                    Some(_) => (),
-                    None => complete = false,
-                })
-                .map_err(|why| failed(why.to_string()))?;
-            if !complete {
-                return Err(failed("a change could not be tried on the copy".into()));
-            }
-            proposed
+            self.tried(song, request.change)?
         };
         render_engine::compare::compare(frozen, |copy| copy.state = after, span, source, request.inline, &self.jobs)
     }
@@ -175,6 +150,9 @@ impl Engine {
     pub(crate) fn listen(&self, action: render::ListenAction) -> Result<serde_json::Value, render::ListenError> {
         if let render::ListenAction::Compare(request) = action {
             return self.compare_mix(request);
+        }
+        if let render::ListenAction::ListenHits(request) = action {
+            return self.hits_of_a_drum(request);
         }
         listen_with(&self.listening, action)
     }
@@ -440,6 +418,48 @@ impl Engine {
         offline_device::write_wav(&rendered, &mut wav)?;
         Ok(wav.into_inner())
     }
+}
+
+/// Where `place` is in `song`, seconds: a section's start, or its `end`.
+fn place_at(song: &ProjectState, place: &render::ListenPlace, end: bool) -> Result<f64, render::ListenError> {
+    use render::ListenPlace;
+    let failed = |why: String| render::ListenError::Failed { why };
+    let unique = |name: &str, mut times: Vec<f64>| {
+        if times.len() != 1 {
+            return Err(failed(format!(
+                "expected one marker or section named {name:?}, found {}",
+                times.len()
+            )));
+        }
+        Ok(times.remove(0))
+    };
+    match place {
+        ListenPlace::Seconds(s) => Ok(*s),
+        ListenPlace::Bar { bar } if *bar >= 1 => Ok(song.tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(*bar, 0, 1)).0),
+        ListenPlace::Bar { .. } => Err(failed("bars start at one".into())),
+        ListenPlace::Marker { marker } => unique(
+            marker,
+            song.marks.markers().iter().filter(|m| m.name == *marker).map(|m| m.at).collect(),
+        ),
+        ListenPlace::Section { section } => unique(
+            section,
+            song.marks
+                .regions()
+                .iter()
+                .filter(|m| m.name == *section)
+                .map(|m| if end { m.end } else { m.start })
+                .collect(),
+        ),
+    }
+}
+
+/// The stretch of `song` from one place to another (a section's end, when
+/// it ends at one).
+pub(crate) fn span_of(song: &ProjectState, range: &render::ListenRange) -> Result<render::Span, render::ListenError> {
+    Ok(render::Span::new(
+        place_at(song, &range.from, false)?,
+        place_at(song, &range.to, true)?,
+    ))
 }
 
 /// Whether `listen` renders the song through its effects (so waits for the

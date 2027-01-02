@@ -5,7 +5,7 @@
 //!
 //! It's read off the song's settings at one time; nothing is rendered. What
 //! can't be read off them (a compressor's gain, a plug-in's curve) is named
-//! ([`LeftOut`]) and left out of the sums, never guessed.
+//! ([`NotAdded`]) and left out of the sums, never guessed.
 
 use alloc::{
     format,
@@ -137,7 +137,7 @@ impl LeftOutWhy {
 
 /// An effect on the way that isn't in the sums.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct LeftOut {
+pub struct NotAdded {
     pub track: Option<TrackId>,
     pub on: String,
     pub name: String,
@@ -156,13 +156,13 @@ pub struct Way {
     /// Every EQ's curve added up, dB at each of [`SoundTraced::hz`].
     pub eq_db: Vec<f64>,
     #[serde(default)]
-    pub left_out: Vec<LeftOut>,
+    pub left_out: Vec<NotAdded>,
 }
 
 impl Way {
     /// The way `steps` are, added up at `bands` frequencies.
     #[must_use]
-    pub fn of(through: Vec<String>, steps: Vec<Step>, left_out: Vec<LeftOut>, bands: usize) -> Way {
+    pub fn of(through: Vec<String>, steps: Vec<Step>, left_out: Vec<NotAdded>, bands: usize) -> Way {
         let mut eq_db = alloc::vec![0.0; bands];
         for step in &steps {
             for (sum, db) in eq_db.iter_mut().zip(&step.eq_db) {
