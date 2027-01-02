@@ -210,9 +210,7 @@ pub fn EffectBeside(
     let playhead = use_memo(move || f64::from(position()));
     let playing = use_memo(move || shown().playing);
     let looping = use_memo(move || shown().looping);
-    if let Some(there) = &there {
-        use_context_provider(|| there.kit.clone());
-    }
+    use_hook(|| there.as_ref().map(|there| provide_context(there.kit.clone())));
     let live = use_live(there.as_ref(), beat.into());
     let run = use_callback(move |edit: Edit| {
         // A refusal is on the page's line already.
@@ -518,16 +516,16 @@ pub fn TouchedSession(
         there.as_ref().map(|there| there.shapes.clone() as media::PeakStoreRef),
         known_shapes.into(),
     );
-    if let Some(there) = &there {
-        use_context_provider(|| timeline_view::Waves {
-            store: there.shapes.clone(),
-            version: known_shapes.into(),
-            media: None,
-        });
-    }
-    if let Some(there) = &there {
-        use_context_provider(|| there.kit.clone());
-    }
+    use_hook(|| {
+        there.as_ref().map(|there| {
+            provide_context(timeline_view::Waves {
+                store: there.shapes.clone(),
+                version: known_shapes.into(),
+                media: None,
+            })
+        })
+    });
+    use_hook(|| there.as_ref().map(|there| provide_context(there.kit.clone())));
     let live = use_live(there.as_ref(), beat.into());
     use_context_provider(|| Touch {
         project: shown.into(),

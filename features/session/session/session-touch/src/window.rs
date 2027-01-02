@@ -263,9 +263,7 @@ fn Held(
     let held = use_callback(|on: bool| HELD.with_borrow_mut(|held| held.push(on)));
     let far = use_signal(|| far.clone());
     let open = use_callback(move |n: usize| song.set(n));
-    if browser {
-        use_context_provider(crate::Stay::new);
-    }
+    use_hook(|| browser.then(|| provide_context(crate::Stay::new())));
     let record = use_callback(|()| {});
     let again = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
     let fed = use_callback(move |id: effect_chains::BlockId| {

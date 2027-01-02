@@ -357,7 +357,7 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let on_input = EventHandler::new(move |(device, channel): (String, u32)| {
         let Some(now) = started() else { return };
         spawn(async move {
-            let refused = use_input(&now, &device, channel).await.err();
+            let refused = choose_input(&now, &device, channel).await.err();
             refresh_practice(&now, practice).await;
             if refused.is_some() {
                 practice.write().note = refused;
@@ -367,7 +367,7 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let on_output = EventHandler::new(move |device: String| {
         let Some(now) = started() else { return };
         spawn(async move {
-            use_output(&now, &device).await;
+            choose_output(&now, &device).await;
             refresh_practice(&now, practice).await;
         });
     });
@@ -773,19 +773,19 @@ async fn choose(_asked: &FileAsked) -> Result<bool, String> {
 }
 
 /// The input and its channel, from the worklet's rig (practice).
-async fn use_input(started: &Started, device: &str, channel: u32) -> Result<(), String> {
+async fn choose_input(started: &Started, device: &str, channel: u32) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     if let Some(rig) = &started.rig {
-        return web::use_input(rig, device, channel).await;
+        return web::choose_input(rig, device, channel).await;
     }
     let _ = (started, device, channel);
     Ok(())
 }
 
-async fn use_output(started: &Started, device: &str) {
+async fn choose_output(started: &Started, device: &str) {
     #[cfg(target_arch = "wasm32")]
     if let Some(rig) = &started.rig {
-        web::use_output(rig, device).await;
+        web::choose_output(rig, device).await;
     }
     let _ = (started, device);
 }
@@ -1170,14 +1170,14 @@ mod web {
         read(&call(rig, "latency", &[]).ok()?)
     }
 
-    pub async fn use_input(rig: &JsValue, device: &str, channel: u32) -> Result<(), String> {
+    pub async fn choose_input(rig: &JsValue, device: &str, channel: u32) -> Result<(), String> {
         let choice = Object::new();
         Reflect::set(&choice, &"deviceId".into(), &device.into()).map_err(said)?;
         Reflect::set(&choice, &"channel".into(), &channel.into()).map_err(said)?;
         ask(rig, "useInput", &[choice.into()]).await.map(drop)
     }
 
-    pub async fn use_output(rig: &JsValue, device: &str) {
+    pub async fn choose_output(rig: &JsValue, device: &str) {
         let device: JsValue = if device.is_empty() { JsValue::UNDEFINED } else { device.into() };
         // A browser that can't choose says so in the panel already.
         let _ = ask(rig, "useOutput", &[device]).await;

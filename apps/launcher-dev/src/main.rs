@@ -251,15 +251,8 @@ fn App(windowed: bool, width: f64) -> Element {
     let session = use_signal(|| None::<SessionFacts>);
     let song = use_signal(|| None::<SongSheet>);
     // The window's width in logical px: its surface over its scale.
-    let mut surface = use_signal(|| width);
-    let mut scale = use_signal(|| 1.0);
-    if windowed {
-        dioxus_native::use_window_event(move |event, _| match event {
-            dioxus_native::winit::event::WindowEvent::SurfaceResized(size) => surface.set(f64::from(size.width)),
-            dioxus_native::winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => scale.set(*scale_factor),
-            _ => {}
-        });
-    }
+    let surface = use_signal(|| width);
+    let scale = use_signal(|| 1.0);
     let on_does = move |does: Does| match does {
         Does::Go(next) => {
             let setlist = next.stack.iter().rev().find_map(|opened| match opened {
@@ -313,10 +306,23 @@ fn App(windowed: bool, width: f64) -> Element {
             page: rsx! {},
         }
         // A shot is one frame: a page's way in would be caught at its start.
-        if !windowed {
+        if windowed {
+            Followed { surface, scale }
+        } else {
             style { ".page {{ animation: none !important; }}" }
         }
     }
+}
+
+/// The native window's size and scale, as it's resized.
+#[component]
+fn Followed(mut surface: Signal<f64>, mut scale: Signal<f64>) -> Element {
+    dioxus_native::use_window_event(move |event, _| match event {
+        dioxus_native::winit::event::WindowEvent::SurfaceResized(size) => surface.set(f64::from(size.width)),
+        dioxus_native::winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => scale.set(*scale_factor),
+        _ => {}
+    });
+    VNode::empty()
 }
 
 /// The image files art is read from, by extension, and their types.

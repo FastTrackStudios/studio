@@ -99,9 +99,7 @@ pub fn use_editing(
             made(set);
         }
     });
-    if writes {
-        use_context_provider(|| Editing { shelf: now.into(), act });
-    }
+    use_hook(|| writes.then(|| provide_context(Editing { shelf: now.into(), act })));
 }
 
 #[cfg(test)]

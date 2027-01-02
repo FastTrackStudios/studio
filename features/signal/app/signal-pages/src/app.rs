@@ -153,12 +153,14 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             }
         }
     });
-    if use_hook(|| host.0.edits_sets()) {
-        use_context_provider(|| Editing {
-            shelf: shelf.into(),
-            act: change_sets,
-        });
-    }
+    use_hook(|| {
+        host.0.edits_sets().then(|| {
+            provide_context(Editing {
+                shelf: shelf.into(),
+                act: change_sets,
+            })
+        })
+    });
     {
         let host = host.clone();
         use_future(move || {

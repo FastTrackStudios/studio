@@ -163,9 +163,7 @@ fn Root() -> Element {
             });
         })
     };
-    if here.keeps {
-        use_context_provider(|| Editing { shelf: now.into(), act });
-    }
+    use_hook(|| here.keeps.then(|| provide_context(Editing { shelf: now.into(), act })));
     let session = use_signal(|| None);
     let song = use_signal(|| None);
     let width = use_signal(|| here.width);

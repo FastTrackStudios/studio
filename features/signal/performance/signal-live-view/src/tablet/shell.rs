@@ -47,11 +47,7 @@ pub struct WindowSize(pub Signal<(f64, f64)>);
 /// brings its own.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn use_block_faces() -> effect_panel::window::Faces {
-    let there = use_hook(try_consume_context::<effect_panel::window::Faces>);
-    match there {
-        Some(faces) => faces,
-        None => effect_panel::window::use_faces_loading(|| face_library::standard_unread(effect_schemas::all())),
-    }
+    effect_panel::window::use_faces_here(|| face_library::standard_unread(effect_schemas::all()))
 }
 
 /// The whole surface: a column — top bar, the middle, foot bar — on the
