@@ -293,4 +293,11 @@ pub struct EventMark {
     /// Clear any ride.
     #[serde(default)]
     pub no_ride: bool,
+    /// How strong they play their samples, 1 to 127, over what their level
+    /// gives ([`crate::strength`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub velocity: Option<u8>,
+    /// As strong as measured again: a strength set by hand is forgotten.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub measured: bool,
 }

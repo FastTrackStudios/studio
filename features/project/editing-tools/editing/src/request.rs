@@ -381,6 +381,24 @@ pub enum EditRequest {
         #[serde(default)]
         whole_song: bool,
     },
+    /// How strong hits play their samples, 1 to 127: `to` a strength, `by`
+    /// some more or less, `even` them out towards their own drum's middle by
+    /// a percentage, or back to what was `measured`. The hits named in `ids`,
+    /// or those playing at `where`, of `classes` when given. Heard at once,
+    /// kept when hits are detected again; the recording itself isn't changed
+    /// (`edit.level` is for that). A hit that plays no sample is left alone,
+    /// and the answer's notes count them. `edit_read.events` lists what a
+    /// hand set as `velocity`.
+    SetStrength {
+        group: EditGroupId,
+        #[serde(default)]
+        ids: Vec<EventId>,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+        change: crate::StrengthChange,
+    },
     /// Propose fill zones where the player leaves the groove. Old `ZONES_FIND`.
     FindZones {
         group: EditGroupId,
@@ -772,6 +790,7 @@ impl EditRequest {
             EditRequest::RemoveSpan { .. } => "Remove",
             EditRequest::FillGaps { .. } => "Fill gaps",
             EditRequest::Level { .. } => "Even out hits",
+            EditRequest::SetStrength { .. } => "Hit strength",
             EditRequest::FindZones { .. } | EditRequest::GridFromNotes { .. } => "Fills",
             EditRequest::EventsToNotes { .. } => "Hits to MIDI",
             EditRequest::KeyFromEvents { .. } => "Triggers",
@@ -811,6 +830,7 @@ impl EditRequest {
             | EditRequest::RemoveSpan { group, .. }
             | EditRequest::FillGaps { group, .. }
             | EditRequest::Level { group, .. }
+            | EditRequest::SetStrength { group, .. }
             | EditRequest::FindZones { group, .. }
             | EditRequest::GridFromNotes { group, .. }
             | EditRequest::EventsToNotes { group, .. }
@@ -843,6 +863,7 @@ impl EditRequest {
             | EditRequest::AddSnappedEvent { .. }
             | EditRequest::MoveMarker { .. }
             | EditRequest::Level { .. }
+            | EditRequest::SetStrength { .. }
             | EditRequest::FindZones { .. }
             | EditRequest::GridFromNotes { .. }
             | EditRequest::EventsToNotes { .. }
@@ -995,6 +1016,27 @@ impl EditRequest {
                     Ok(())
                 } else {
                     Err(RequestError::BadRange { db: *range_db })
+                }
+            }
+            EditRequest::SetStrength {
+                ids,
+                place,
+                classes,
+                change,
+                ..
+            } => {
+                known(ids)?;
+                check_where(place)?;
+                match change {
+                    // One strength for everything is no doubt a hit forgotten.
+                    crate::StrengthChange::To { .. } if ids.is_empty() && place.is_everywhere() && classes.is_empty() => {
+                        Err(RequestError::NothingNamed)
+                    }
+                    crate::StrengthChange::To { velocity } => Ok(crate::check_velocity(*velocity)?),
+                    crate::StrengthChange::Even { percent } if !(0.0..=100.0).contains(percent) => {
+                        Err(RequestError::BadConsistency { percent: *percent })
+                    }
+                    crate::StrengthChange::By { .. } | crate::StrengthChange::Even { .. } | crate::StrengthChange::Measured => Ok(()),
                 }
             }
             EditRequest::EventsToNotes { classes, .. } => match classes.iter().find(|class| group.note_of(class).is_none()) {

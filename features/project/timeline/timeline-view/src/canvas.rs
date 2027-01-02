@@ -298,6 +298,7 @@ pub(crate) fn lanes(
             .filter_map(|mark| {
                 let row = *row_by_guid.get(mixer_view_model::guid_of(mixer::StripId::Track(mark.track)).as_str())?;
                 let ink = ink_of(&mark.class);
+                let selected = below.selected_hits.is_some_and(|selection| selection.contains(mark));
                 Some(arrangement_canvas::Hit {
                     row,
                     at: mark.at,
@@ -308,11 +309,14 @@ pub(crate) fn lanes(
                     hand: mark.hand,
                     quantized: mark.quantized,
                     unsure: mark.unsure,
-                    selected: below
-                        .selected_hits
-                        .filter(|selection| selection.contains(mark))
-                        .map(|_| ::theme::pages::paint_of(look.chrome.accent)),
+                    selected: selected.then(|| ::theme::pages::paint_of(look.chrome.accent)),
                     ghost: mark.ghost,
+                    // Said of the hits being looked at, and of those a hand
+                    // set: the others stay a plain line.
+                    strength: mark
+                        .strength
+                        .filter(|strength| selected || strength.set)
+                        .map(|strength| f64::from(strength.plays) / 127.0),
                 })
             })
             .collect();
@@ -340,6 +344,7 @@ pub(crate) fn lanes(
                     unsure: false,
                     selected: None,
                     ghost: hit.ghost,
+                    strength: None,
                 })
             }));
         }

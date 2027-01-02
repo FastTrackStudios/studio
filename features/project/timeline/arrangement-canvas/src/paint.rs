@@ -1896,7 +1896,8 @@ impl Painter {
     /// (outlined while it's not been looked at), a 5 px handle at its foot
     /// on a row taller than 30; a hit closer than 6 px to the one before is
     /// dimmed and has no flag (where they crowd, the zoom shows them as a
-    /// shade). Instanced with the items when they are, else into `scene`.
+    /// shade). One with a strength to show has a tick across its line, as
+    /// high as it's strong. Instanced with the items when they are, else into `scene`.
     fn paint_hits(
         &mut self,
         lanes: &Lanes,
@@ -1968,6 +1969,11 @@ impl Painter {
                 ];
                 let foot = (dy == 0. && !crowded && !hit.ghost && height > 30.0)
                     .then(|| Rect::new(x - 2.5, row_bottom - 5.0, x + 2.5, row_bottom));
+                // Its strength: a tick across the line, as high as it's strong.
+                let tick = hit.strength.filter(|_| dy == 0. && !crowded && height > 16.0).map(|strength| {
+                    let y = row_bottom - (row_bottom - row_top - 2.0) * strength.clamp(0.0, 1.0);
+                    Rect::new(x - 4.0, y - 1.0, x + 4.0, y + 1.0)
+                });
                 match &instanced {
                     Some(instanced) => {
                         let mut instanced = instanced.borrow_mut();
@@ -1989,6 +1995,9 @@ impl Painter {
                         }
                         if let Some(foot) = foot {
                             instanced.fill_rect(device.transform_rect_bbox(foot), ink.multiply_alpha(0.7).components, clip);
+                        }
+                        if let Some(tick) = tick {
+                            instanced.fill_rect(device.transform_rect_bbox(tick), flag_ink.components, clip);
                         }
                     }
                     None => {
@@ -2014,6 +2023,9 @@ impl Painter {
                         }
                         if let Some(foot) = foot {
                             scene.fill(peniko::Fill::NonZero, device, ink.multiply_alpha(0.7), None, &foot);
+                        }
+                        if let Some(tick) = tick {
+                            scene.fill(peniko::Fill::NonZero, device, flag_ink, None, &tick);
                         }
                     }
                 }

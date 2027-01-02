@@ -141,8 +141,14 @@ impl EditingEngine {
         let mut pieces = BTreeMap::new();
         for (key, pass, ranges, start, end, chunks) in jobs {
             let mut keep = previous.extract_if(.., |e| ranges.iter().any(|r| r.holds(e))).collect::<Vec<_>>();
+            // Found anew, each: what a hand wrote on one (how strong it
+            // plays, a note) goes to the same stroke found again.
+            let mut again = Vec::new();
             if chunks > 0 {
-                keep.retain(|e| !e.replaceable() || e.at < start || e.at >= end || (!classes.is_empty() && !classes.contains(&e.class)));
+                let found_anew = |e: &editing::Event| {
+                    e.replaceable() && e.at >= start && e.at < end && (classes.is_empty() || classes.contains(&e.class))
+                };
+                (again, keep) = keep.into_iter().partition(found_anew);
             }
             let mut found = Vec::new();
             for n in 0..chunks {
@@ -175,6 +181,9 @@ impl EditingEngine {
                         e.id.0.push_str(&format!("~{key}"));
                         if let Some(ride) = &mut e.ride {
                             ride.leader.0.push_str(&format!("~{key}"));
+                        }
+                        if let Some(was) = again.iter().find(|was| was.take == e.take && was.is_heard_at(&e.class, e.at)) {
+                            e = e.heard_again(was);
                         }
                         found.push(e);
                     }
