@@ -419,7 +419,7 @@ impl Run {
         let stem = |n: usize| parts.join(format!("{n}.wav"));
         let master = parts.join("mix.wav");
         if !points.is_empty()
-            && let Ok(mut playing) = mix.start_tapped(&points, from.min(0.), upto, files::TAPPED_CHUNK)
+            && let Ok(mut playing) = mix.start_tapped(&points, true, from.min(0.), upto, files::TAPPED_CHUNK)
         {
             files::advance_to(&mut *playing, from, rate, || self.advance(0.))?;
             let paths: Vec<PathBuf> = std::iter::once(master).chain((0..points.len()).map(stem)).collect();

@@ -691,7 +691,7 @@ fn master_skips_muted_effects_but_a_tap_or_pre_fader_send_still_hears_them() {
         track: TrackId(1),
         at: render::Tap::FxOut { place: 1 },
     };
-    let mut copy = song.engine().mixdown.start_tapped(&[point], 0., 1., 2048).unwrap();
+    let mut copy = song.engine().mixdown.start_tapped(&[point], true, 0., 1., 2048).unwrap();
     let mut reference = Vec::new();
     copy.render(2048, &mut reference).unwrap();
     assert_eq!(reference, silent);
@@ -720,7 +720,7 @@ fn a_point_at_an_effect_the_chain_hasnt_is_refused_and_not_rendered_silent() {
     let refused = |track, at: render::Tap| {
         let point = render::Point { track: TrackId(track), at };
         let engine = song.engine();
-        let tapped = engine.mixdown.start_tapped(std::slice::from_ref(&point), 0., 1., 2048).err();
+        let tapped = engine.mixdown.start_tapped(std::slice::from_ref(&point), true, 0., 1., 2048).err();
         let alone = engine.mixdown.start(&render::Hears::Point { point: point.clone() }, 0., 1.).err();
         let live = engine.listening.open_live_tap(point, None).err().map(|why| why.to_string());
         assert_eq!(tapped, alone, "a render says the same either way");
@@ -850,7 +850,7 @@ fn an_export_names_each_effect_it_is_heard_without() {
     drop(copy);
 
     let points = [1, 3].map(|track| render::Point::post_fader(TrackId(track)));
-    let mut copy = song.engine().mixdown.start_tapped(&points, 0., 1., 2048).unwrap();
+    let mut copy = song.engine().mixdown.start_tapped(&points, true, 0., 1., 2048).unwrap();
     copy.render(2048, &mut Vec::new()).unwrap();
     assert_eq!(
         [copy.tapped_warnings(0), copy.tapped_warnings(1)],
@@ -922,4 +922,156 @@ fn a_review_render_and_its_cancellation_leave_live_playback_alone() {
     assert!(engine.render_range_wav(render::Range::WholeSong, cancelled, |_| {}).is_err());
     assert!(engine.transport.sent().playing);
     assert!(engine.project.state() == before);
+}
+
+/// Five tracks over 12 s of a large song took as long as its export: every
+/// other track played too, its effects with it. A point asked for without the
+/// master plays only what is heard in it, and is the same to the sample.
+#[test]
+fn points_play_only_what_they_hear_and_sound_the_same_to_the_sample() {
+    use render::{Mixdown as _, Point, Tap};
+    use routing::{RoutingAction, Send, SendId};
+
+    const STRANGER: &str = "copies.stranger";
+    let gain = |making: Making| {
+        Box::new(Gain {
+            values: making.values,
+            ran: making.ran,
+        }) as Box<dyn Processor>
+    };
+    // The stranger is late, so the whole mix is.
+    let host = InProcess::new(vec![
+        Plug::new(GAIN_ID, 0, gain).with_values(1),
+        Plug::new(STRANGER, 300, gain).with_values(1),
+    ]);
+    let song = Song::new("only-the-heard", 128, Some(&host));
+    let second = old_support::RATE as usize;
+    for (id, name, folder) in [
+        (1, "Drums", None),
+        (2, "Kick", Some(1)),
+        (3, "Room", None),
+        (4, "Snare", None),
+        (5, "Bass", None),
+        (6, "Key", None),
+        (7, "Guitar", None),
+        (8, "Vocal", None),
+    ] {
+        song.track(id, name, folder);
+        if matches!(id, 1 | 3) {
+            continue;
+        }
+        let hz = 90.0 * id as f64;
+        let sound: Vec<f32> = (0..8 * second)
+            .map(|n| {
+                let t = n as f64 / second as f64;
+                ((t * hz * std::f64::consts::TAU).sin() * (-5.0 * t.rem_euclid(0.4)).exp() * 0.6) as f32
+            })
+            .collect();
+        song.audio(id, id, 0.0, &sound);
+    }
+    let on = |track| Owner::Track(TrackId(track));
+    for track in [1, 2, 4] {
+        song.effect(on(track), 10 + track, &format!("clap:{GAIN_ID}"), &[(0, 0.7)]);
+    }
+    // Ones with a past: where their blocks begin shows in what they put out.
+    song.effect(on(3), 30, "fts:reverb", &[]);
+    song.effect(on(5), 50, "fts:comp", &[]);
+    song.effect(Owner::Master, 90, "fts:comp", &[]);
+    for track in [7, 8] {
+        song.effect(on(track), 60 + track, &format!("clap:{STRANGER}"), &[(0, 0.9)]);
+    }
+    // The snare into the room though its own fader is shut; a key to the bass.
+    song.act(RoutingAction::AddSend {
+        send: Send {
+            tap: routing::Tap::PreFader,
+            ..Send::to_track(SendId(1), TrackId(4), TrackId(3))
+        },
+    });
+    song.act(mixer::MixerAction::SetMute {
+        id: mixer::StripId::Track(TrackId(4)),
+        muted: true,
+    });
+    let key = routing::Destination::Track {
+        track: TrackId(5),
+        channels: routing::Channels { start: 2, count: 2 },
+    };
+    song.act(RoutingAction::AddSend {
+        send: Send::new(SendId(2), TrackId(6), key),
+    });
+
+    let points = [
+        Point::post_fader(TrackId(1)),
+        Point::post_fader(TrackId(3)),
+        Point::post_fader(TrackId(5)),
+        Point {
+            track: TrackId(2),
+            at: Tap::PostFx,
+        },
+    ];
+    let heard = |mix: bool| {
+        let mut copy = song.engine().mixdown.start_tapped(&points, mix, 5.0, 7.0, second).unwrap();
+        let mut all = vec![Vec::new(); points.len()];
+        for _ in 0..2 {
+            copy.render(second as u64, &mut Vec::new()).unwrap();
+            for (all, heard) in all.iter_mut().zip(copy.tapped(second)) {
+                all.extend(heard);
+            }
+        }
+        all
+    };
+    let _ = song.engine();
+    let made = || (host.instances_of(GAIN_ID).len(), host.instances_of(STRANGER).len());
+    let live = made();
+    assert_eq!(live, (3, 2));
+    let whole = heard(true);
+    assert!(
+        host.ran(STRANGER)[2..].iter().all(|blocks| *blocks > 0),
+        "with the master, everything plays"
+    );
+    let strangers = host.ran(STRANGER).len();
+    let gains = host.ran(GAIN_ID).len();
+    let only = heard(false);
+    for (n, (only, whole)) in only.iter().zip(&whole).enumerate() {
+        assert!(whole.iter().any(|sample| sample.abs() > 0.01), "point {n} is silent");
+        assert_eq!(only.len(), 4 * second);
+        let differs = only.iter().zip(whole).position(|(a, b)| a.to_bits() != b.to_bits());
+        assert_eq!(differs, None, "point {n}");
+    }
+    assert_eq!(host.ran(STRANGER).len(), strangers, "nobody hears them: not even made");
+    assert_eq!(host.ran(GAIN_ID).len(), gains + 3, "the folder's, the kick's and the sent snare's");
+}
+
+/// The target of #2964 (12 s of five tracks within 3 s) as work, which no
+/// busy machine changes: in a song of 120 tracks five points play five
+/// tracks' effects, and twenty play twenty.
+#[test]
+fn a_few_points_of_a_large_song_are_a_few_tracks_work() {
+    use render::{Listening as _, Point};
+    let host = host();
+    let song = Song::new("large-song", 512, Some(&host));
+    let tracks = 120;
+    for track in 1..=tracks {
+        song.track(track, &format!("Track {track}"), None);
+        song.audio(track, track, 0.0, &[0.25; 24_000]);
+        song.effect(Owner::Track(TrackId(track)), 1_000 + track, &format!("clap:{GAIN_ID}"), &[(0, 1.0)]);
+    }
+    let _ = song.engine();
+    let render = |count: u64| {
+        let before = host.ran(GAIN_ID).len();
+        let files = song
+            .engine()
+            .listening
+            .render_points(render::RenderPoints {
+                points: (1..=count).map(|track| Point::post_fader(TrackId(track * 6))).collect(),
+                span: render::Span::new(0.0, 0.5),
+                folder: Some(song.folder.join("Points").display().to_string()),
+                exact: true,
+                master: None,
+            })
+            .unwrap();
+        assert!(files.iter().all(|file| file.loudness.peak_dbfs > -20.0));
+        assert_eq!((files[0].rendered.passes, &files[0].rendered.apart), (1, &None));
+        host.ran(GAIN_ID).len() - before
+    };
+    assert_eq!([render(1), render(5), render(20)], [1, 5, 20]);
 }

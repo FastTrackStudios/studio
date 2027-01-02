@@ -630,25 +630,32 @@ pub(crate) fn sounding(state: ProjectState, from: f64, upto: f64) -> ProjectStat
     state.apply_all(&elsewhere).unwrap_or(state)
 }
 
-/// The items and effects on tracks `heard` silences by the mixer's own
-/// solo rule ([`mixer::Mixer::passes`]), taken out of the copy: what can't
-/// be heard is never loaded or hosted. A copy's players load every item's media whole (it
-/// renders offline, never streaming), so a listen to one point of a
-/// 24-track song read all 24 files first: 8.6 s for a 10 s listen. A track
-/// in `tapped` keeps its own: a tap before its fader hears it all the same.
-fn silent_items(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId]) -> Vec<ProjectAction> {
-    let Ok(after) = state.apply_all(heard) else { return Vec::new() };
-    let Some(passes) = after.mixer.passes(&after.tracks, &after.routing) else {
-        return Vec::new();
+/// The tracks `heard` silences by the mixer's own solo rule
+/// ([`mixer::Mixer::passes`]). One in `tapped` isn't: a tap before its
+/// fader hears it all the same.
+fn silenced(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId]) -> BTreeSet<TrackId> {
+    let Ok(after) = state.apply_all(heard) else {
+        return BTreeSet::new();
     };
-    let off: std::collections::HashSet<TrackId> = after
+    let Some(passes) = after.mixer.passes(&after.tracks, &after.routing) else {
+        return BTreeSet::new();
+    };
+    after
         .tracks
         .all()
         .iter()
         .zip(&passes)
         .filter(|(track, pass)| **pass == mixer::Pass::Off && !tapped.contains(&track.id))
         .map(|(track, _)| track.id)
-        .collect();
+        .collect()
+}
+
+/// The items and effects on the tracks `off`, taken out of the copy: what
+/// can't be heard is never loaded or hosted. A copy's players load every
+/// item's media whole (it renders offline, never streaming), so a listen to
+/// one point of a 24-track song read all 24 files first: 8.6 s for a 10 s
+/// listen.
+fn emptied(state: &ProjectState, off: &BTreeSet<TrackId>) -> Vec<ProjectAction> {
     let mut actions: Vec<ProjectAction> = state
         .items
         .all()
@@ -657,7 +664,7 @@ fn silent_items(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId
         .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
         .collect();
     // Nor their effects hosted: a plug-in on a silent track is made, loaded and run for nothing.
-    for track in &off {
+    for track in off {
         effects_out(state, Chain::Track(*track), 0, &mut actions);
     }
     actions
@@ -769,8 +776,8 @@ impl Mixing for Copy {
 
 impl SongAsItWas {
     /// A copy of the song playing from `from` to `upto`, hearing `hears`,
-    /// with taps on `tapped`.
-    fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId]) -> Result<Copy, String> {
+    /// with taps on `tapped`; `mix` no: only what those taps hear.
+    fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId], mix: bool) -> Result<Copy, String> {
         let (from, before) = run_up(from, self.config.rate.hz());
         let state = sounding(self.state.clone(), from, upto);
         // The live engine's plug-in host, and what its instances held:
@@ -842,13 +849,21 @@ impl SongAsItWas {
         // No video part: only the copy's sound is kept, and a render would
         // wait for every picture of the song.
         copy.engine.media_in(Path::new(&self.media));
-        let mut actions = state.building_actions();
         let mut heard = hearing(&state, hears)?;
         if !tapped.is_empty() {
             // A point asked for is written whatever is soloed.
             heard.extend(nothing_soloed(&state));
         }
-        actions.extend(silent_items(&state, &heard, tapped));
+        let mut off = silenced(&state, &heard, tapped);
+        let mut unheard = Vec::new();
+        if !mix {
+            let feeding = crate::quiet::tracks_feeding(&state, tapped);
+            off.extend(state.tracks.all().iter().map(|track| track.id).filter(|id| !feeding.contains(id)));
+            effects_out(&state, Chain::Master, 0, &mut unheard);
+        }
+        unheard.extend(emptied(&state, &off));
+        // Before the copy is built, so what's taken out is never in it.
+        let mut actions = state.apply_all(&unheard).map_err(|why| why.to_string())?.building_actions();
         actions.extend(heard);
         copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
         copy.engine.load_plugin_states(self.plugins.clone());
@@ -1060,8 +1075,15 @@ impl Mixdown for EngineMixdown {
         self.as_it_is().start(hears, from, upto)
     }
 
-    fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
-        self.as_it_is().start_tapped(points, from, upto, keep)
+    fn start_tapped(
+        &self,
+        points: &[render::Point],
+        mix: bool,
+        from: f64,
+        upto: f64,
+        keep: usize,
+    ) -> Result<Box<dyn render::TappedMixing>, String> {
+        self.as_it_is().start_tapped(points, mix, from, upto, keep)
     }
 }
 
@@ -1075,14 +1097,22 @@ impl Mixdown for SongAsItWas {
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {
-        Ok(Box::new(self.copy(hears, (from, upto), &[])?))
+        Ok(Box::new(self.copy(hears, (from, upto), &[], true)?))
     }
 
-    fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
+    fn start_tapped(
+        &self,
+        points: &[render::Point],
+        mix: bool,
+        from: f64,
+        upto: f64,
+        keep: usize,
+    ) -> Result<Box<dyn render::TappedMixing>, String> {
         let copy = self.copy(
             &Hears::Master,
             (from, upto),
             &points.iter().map(|point| point.track).collect::<Vec<_>>(),
+            mix,
         )?;
         let taps = crate::taps::EngineTaps {
             wake: Arc::default(),
