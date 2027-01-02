@@ -55,6 +55,8 @@ pub mod rig;
 mod song_analysis;
 mod song_differences;
 mod song_transport;
+mod sound_path;
+pub use sound_path::traced as sound_traced;
 mod stop;
 mod taps;
 

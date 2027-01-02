@@ -1212,6 +1212,7 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
         timeline: bench.timeline.into(),
         replace,
         compare: None,
+        trace: None,
         scope: None,
         show_only: None,
         previews: None,

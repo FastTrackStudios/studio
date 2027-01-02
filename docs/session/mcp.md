@@ -115,6 +115,36 @@ both gains and `matched_null_db` gives the new difference. The inline
 `wav_base64.before` and `wav_base64.after` as mono 16 kHz PCM WAV.
 The comparison writes no audio files.
 
+**What a sound goes through on its way to the master.** Call
+`listen_trace_sound` (`listen.trace_sound`). It reads the song, renders
+nothing and changes nothing:
+
+```json
+{"tracks": [14], "at": 62.5}
+{"tracks": [14], "alone": true}
+```
+
+Read `findings` first ("Tom 1: 50 Hz to
+63 Hz boosted by 3 EQs: EQ on Mic +6.0 dB, …").
+Then `layers`: the sound asked about, and the other tracks that play the same
+drum (by their names and folders; `alone` leaves them out). Each has its
+`ways` to the master, its folders' first and then its sends':
+
+- `gain_db`: every gain on the way added up, dB. `steps` has each: trim,
+  automation before the effects, an EQ's output gain, a chain's gain, a send,
+  and every fader with its pan, VCAs and automation as they are `at` that
+  second of the song.
+- `eq_db` (at `hz`, thirds of an octave): every EQ on the way added up, and in
+  `steps` each EQ's own share.
+- `stacks`: ranges two or more EQs move the same way by 1.5 dB or more, with
+  each one's share.
+- `left_out`: what has no one curve or gain: compressors, gates, dynamic bands,
+  plug-ins, saturation, reverb, parallel layers. They're named, never guessed.
+
+Mute is read and solo isn't: it's the way the mix is. In the window: a strip's
+chain menu, **EQ and level to the master…**, which follows the song as it is
+edited, and its automation second by second.
+
 **Compare an export with the mix, or with another file.** Call
 `listen_compare_sounds` (`listen.compare_sounds`) with the file as `b`; `a`
 is the song unless given:
