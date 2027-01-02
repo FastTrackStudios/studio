@@ -481,6 +481,30 @@ fn the_mixer_hidden_where_it_is_alone_shows_the_arrangement() {
     assert_eq!(shows(&mut window), [false, true], "Mix as it was");
 }
 
+/// A desktop that tiles its windows halves this one as another opens; it
+/// becomes a laptop's ([`crate::screen`]'s small window) and back, and the
+/// arrangement is there all the while. (A panic in a component is caught,
+/// and the whole window drawn without its pages.)
+#[test]
+fn the_arrangement_stays_as_the_window_narrows_and_widens() {
+    let (_room, person) = person();
+    let mut size = None;
+    let mut window = Window::hosted(super::common::platform(person, None, "Session"), |_| {
+        let room = Signal::new((1440.0, 900.0));
+        provide_context(crate::screen::Viewport(room));
+        size = Some(room);
+    });
+    let mut size = size.expect("the window has a size");
+    window.tick();
+    let arrangement = |window: &Window| window.html().contains("min-width:0; min-height:0; display:flex;");
+    assert!(arrangement(&window), "as it opens: {:.1500}", window.html());
+    for width in [720.0, 1440.0, 900.0] {
+        window.does(|_| size.set((width, 900.0)));
+        window.settle();
+        assert!(arrangement(&window), "{width} px wide: {:.1500}", window.html());
+    }
+}
+
 #[test]
 fn a_divider_an_edge_and_the_progress_bar_change_by_named_action_as_session_do_does() {
     let (_room, cody) = person();
