@@ -180,7 +180,7 @@ impl Desk {
     fn report(&mut self, is_there: impl Fn(&render::BounceReport) -> bool) -> render::BounceReport {
         loop {
             let read = self
-                .ask(Action::Listen(render::ListenAction::ReadBounce { id: None }))
+                .ask(Action::Listen(render::ListenAction::ReadBounce { id: None, within: None }))
                 .expect("one was made")
                 .expect("its report");
             let report: render::BounceReport = serde_json::from_value(read).expect("a report");

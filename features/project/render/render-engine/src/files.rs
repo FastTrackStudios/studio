@@ -317,6 +317,24 @@ fn named_new(part: tempfile::NamedTempFile, path: &Path) -> Result<std::fs::File
     })
 }
 
+/// A WAV file's samples, interleaved, whichever kind they are.
+pub(crate) fn read_wave(path: &Path) -> Result<Vec<f32>, ListenError> {
+    let failed = |why: String| ListenError::Failed {
+        why: format!("{}: {why}", path.display()),
+    };
+    let reader = audio_files::wave::Reader::open(path).map_err(|why| failed(why.to_string()))?;
+    let spec = reader.spec();
+    if spec.sample_format == hound::SampleFormat::Float {
+        return read_float(path);
+    }
+    let full = (1_i64 << (spec.bits_per_sample - 1)) as f32;
+    reader
+        .into_samples::<i32>()
+        .map(|sample| sample.map(|sample| sample as f32 / full))
+        .collect::<Result<_, _>>()
+        .map_err(|why| failed(why.to_string()))
+}
+
 /// A 32-bit float WAV file's samples, interleaved, as [`tapped`] wrote it.
 ///
 /// # Errors

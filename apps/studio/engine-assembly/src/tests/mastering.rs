@@ -176,10 +176,12 @@ fn one_export_has_the_mix_and_a_master_with_its_settings_by_name() {
             "action": "listen.start_bounce", "sample": "float32", "tail_ms": 0, "tail_until_db": null,
             "folder": dir.path().join("Out"),
             "versions": [{ "name": "Mix" }, { "name": "Master", "mastering": true, "change": [limiter, set] }],
+            "matched": true,
         });
         call(&engine, body).map(|_| {
-            engine.bounces.wait();
-            engine.bounces.read(None).unwrap()
+            // One call waits for it, and answers what it came to.
+            let read = call(&engine, json!({ "action": "listen.read_bounce", "within": 25 })).unwrap();
+            serde_json::from_value::<render::BounceReport>(read).unwrap()
         })
     };
     let report = export(json!({ "in_gain": "6 dB", "ceiling": -1 })).expect("it starts");
@@ -193,6 +195,17 @@ fn one_export_has_the_mix_and_a_master_with_its_settings_by_name() {
     assert_eq!((plain, mastered), (false, true));
     assert!((mix - 0.1).abs() < 1e-3, "the mix only: {mix}");
     assert!((master - 0.2).abs() < 5e-3, "6 dB louder: {master}");
+    let copies = report.songs.iter().map(|song| {
+        let copy = song.matched.as_ref().expect("a copy at one loudness");
+        most(&samples(Path::new(&copy.path)))
+    });
+    let [mix_copy, master_copy] = copies.collect::<Vec<_>>()[..] else {
+        panic!("{report:?}")
+    };
+    assert!(
+        (mix_copy - 0.1).abs() < 1e-3 && (master_copy - 0.1).abs() < 5e-3,
+        "{mix_copy} {master_copy}"
+    );
     assert_eq!(engine.project.state(), before, "the song has none of it");
 
     let refused = export(json!({ "loudness": 3 })).expect_err("no such setting").to_string();

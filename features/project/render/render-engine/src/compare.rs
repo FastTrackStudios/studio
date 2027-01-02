@@ -11,14 +11,32 @@ fn failed(why: impl ToString) -> ListenError {
     ListenError::Failed { why: why.to_string() }
 }
 
+/// What of a comparison is answered.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Answers {
+    /// Both excerpts as sound.
+    pub inline: bool,
+    /// Only what matters ([`render::SoundsShort`]), with no picture.
+    pub short: bool,
+}
+
+/// The song's sections that `span` holds a second or more of, when it's
+/// over several: one alone is the whole of what's compared.
+fn sections_in(mix: &impl Mixdown, span: Span) -> Option<Vec<marker::Region>> {
+    let held = |region: &marker::Region| region.end.min(span.to) - region.start.max(span.from) >= 1.0;
+    let held: Vec<_> = mix.song().marks.regions().iter().filter(|region| held(region)).cloned().collect();
+    (held.len() > 1).then_some(held)
+}
+
 pub fn compare<M: Mixdown>(
     mut mix: M,
     change: impl FnOnce(&mut M),
     span: Span,
     source: Hears,
-    inline: bool,
+    answers: Answers,
     jobs: &JobsRef,
 ) -> Result<Value, ListenError> {
+    let Answers { inline, short } = answers;
     span.check()?;
     let rate = mix.rate();
     let file = PlannedFile {
@@ -49,6 +67,10 @@ pub fn compare<M: Mixdown>(
     let after = measure::figures(&b, rate, Bands::Octave);
     let delta = after.minus(&before);
     let null_db = residual(&a, &b);
+    let said = short.then(|| {
+        let sections = sections_in(&mix, span);
+        crate::sounds::compared(&a, &b, rate, crate::sounds::From::A(span.from), sections.as_deref()).short()
+    });
     let (left, right) = matching(&before, &after);
     for (samples, gain) in [(&mut a, left), (&mut b, right)] {
         let scale = 10_f32.powf(gain as f32 / 20.);
@@ -61,6 +83,15 @@ pub fn compare<M: Mixdown>(
     } else {
         None
     };
+    if let Some(said) = said {
+        let mut said = serde_json::to_value(said).map_err(failed)?;
+        said["audible"] = json!(null_db > -90.);
+        said["clipped_samples"] = json!({"a": before.clipped_samples, "b": after.clipped_samples});
+        if audio.is_some() {
+            said["wav_base64"] = json!(audio);
+        }
+        return Ok(said);
+    }
     Ok(
         json!({"span":span,"before":before,"after":after,"delta":delta,"audible":null_db > -90.,"null_db":null_db,
         "match_db":{"before":left,"after":right},"matched_null_db":residual(&a,&b),

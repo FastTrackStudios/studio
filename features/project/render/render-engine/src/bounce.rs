@@ -12,9 +12,9 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread::JoinHandle,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use jobs::{JobId, Jobs as _, JobsRef};
@@ -74,6 +74,8 @@ struct Kept {
 #[derive(Clone)]
 pub struct Bounces {
     kept: Arc<Mutex<Kept>>,
+    /// Told when one is over.
+    over: Arc<Condvar>,
     jobs: JobsRef,
 }
 
@@ -82,6 +84,7 @@ impl Bounces {
     pub fn new(jobs: JobsRef) -> Bounces {
         Bounces {
             kept: Arc::default(),
+            over: Arc::default(),
             jobs,
         }
     }
@@ -183,6 +186,18 @@ impl Bounces {
         found.cloned().ok_or(ListenError::NoSuchRender { id: id.unwrap_or(1) })
     }
 
+    /// The same once it's over, or as it is when `most` has passed.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`](Self::read).
+    pub fn read_when_over(&self, id: Option<BounceId>, most: Duration) -> Result<BounceReport, ListenError> {
+        let id = self.read(id)?.id;
+        let is_running = |kept: &mut Kept| kept.reports.get(&id).is_some_and(BounceReport::running);
+        drop(self.over.wait_timeout_while(self.kept(), most, is_running));
+        self.read(Some(id))
+    }
+
     /// Wait for the bounce under way to stop, for whatever must have its
     /// files before going on (a test, the command line).
     pub fn wait(&self) {
@@ -221,6 +236,7 @@ impl Drop for Run {
             }
         });
         self.bounces.jobs.finish(self.job);
+        self.bounces.over.notify_all();
     }
 }
 
@@ -287,6 +303,10 @@ impl Run {
             if stop {
                 break;
             }
+            let versions = request.versions.len();
+            if request.matched && (n + 1) % versions == 0 {
+                self.match_versions(n + 1 - versions..n + 1, request, folder);
+            }
         }
         self.tell(|report| {
             report.phase = report.outcome();
@@ -294,6 +314,33 @@ impl Run {
                 report.progress = 1.0;
             }
         });
+    }
+
+    /// The mixes of one song's versions, `these` in the report, written
+    /// again at the loudness of the quietest. One that can't be is said by
+    /// its version, whose own files stay.
+    fn match_versions(&self, these: std::ops::Range<usize>, request: &BounceRequest, folder: &Path) {
+        let Ok(report) = self.bounces.read(Some(self.id)) else { return };
+        let mixes: Vec<Option<&BouncedFile>> = report.songs[these.clone()]
+            .iter()
+            .map(|song| song.files.iter().find(|file| file.holds == Holds::Mix))
+            .collect();
+        let loudnesses: Vec<Option<f64>> = mixes.iter().map(|mix| mix.map(|mix| mix.loudness.integrated_lufs)).collect();
+        for ((n, mix), gain) in these.zip(mixes).zip(render::matched_gains(&loudnesses)) {
+            let Some((mix, gain_db)) = mix.zip(gain) else { continue };
+            let made = if self.bounces.jobs.is_cancelled(self.job) {
+                Err(ListenError::Cancelled)
+            } else {
+                turned(mix, gain_db, request.format(mix.sample_rate), folder)
+            };
+            self.tell(|report| match made {
+                Ok(matched) => report.songs[n].matched = Some(matched),
+                Err(why) => {
+                    let why = format!("its files are made, but not its copy at one loudness: {why}");
+                    report.songs[n].phase = BouncePhase::Failed { why };
+                }
+            });
+        }
     }
 
     /// One song's files, and the buses nothing was heard of.
@@ -670,6 +717,26 @@ fn finish(part: &Path, path: &Path, holds: Holds, from: u32, format: render::For
         loudness,
         clips,
         silent_end_s,
+    })
+}
+
+/// `mix` once more beside it, turned by `gain_db`, named for its loudness.
+fn turned(mix: &BouncedFile, gain_db: f64, format: render::Format, folder: &Path) -> Result<render::MatchedFile, ListenError> {
+    let real = Path::new(&mix.path);
+    crate::space::require(folder, crate::space::wav(mix.frames, format)).map_err(|why| ListenError::Failed { why })?;
+    let scale = 10_f32.powf(gain_db as f32 / 20.0);
+    let samples: Vec<f32> = files::read_wave(real)?.into_iter().map(|sample| sample * scale).collect();
+    let integrated_lufs = mix.loudness.integrated_lufs + gain_db;
+    let name = real.file_stem().unwrap_or_default().to_string_lossy();
+    let path = folder.join(format!(
+        "{}.wav",
+        free_name(folder, &format!("{name} at {integrated_lufs:.1} LUFS"))
+    ));
+    files::write_new(&path, &samples, format)?;
+    Ok(render::MatchedFile {
+        path: path.display().to_string(),
+        gain_db,
+        integrated_lufs,
     })
 }
 

@@ -542,6 +542,13 @@ fn the_mixing_guides_say_which_tool_answers_what() {
     let plain_mix = master.find("listen_start_bounce {sample").unwrap();
     let compared = master.find("listen_compare_sounds").unwrap();
     assert!(plain_mix < compared && compared < master.find("Hand over").unwrap());
+    for (wanted, said) in [
+        ("one wait", "listen_read_bounce {within: 600}"),
+        ("copies to judge by", "matched: true"),
+        ("the short answer", "short: true}"),
+    ] {
+        assert!(master.contains(said), "{wanted}");
+    }
     // The engine refuses any other id.
     let added = master.split_once("block: {id: \"").expect("the guide adds a block").1;
     let id = added.split_once('"').unwrap().0;
@@ -586,8 +593,10 @@ fn the_mixing_guides_calls_are_taken_as_written() {
         ("listen_measure_sections", json!({})),
         (
             "listen_compare_sounds",
-            json!({ "a": mix, "b": { "file": { "path": "Renders/Master.wav" } } }),
+            json!({ "a": mix, "b": { "file": { "path": "Renders/Master.wav" } }, "short": true }),
         ),
+        ("listen_read_bounce", json!({ "within": 600 })),
+        ("listen_compare", json!({ "span": chorus, "change": [change], "short": true })),
         (
             "listen_render_points",
             json!({ "points": [{ "track": 2, "at": "post_fader" }], "span": seconds, "folder": "/tmp/points", "master": "mix" }),
@@ -602,7 +611,7 @@ fn the_mixing_guides_calls_are_taken_as_written() {
         ),
         (
             "listen_start_bounce",
-            json!({ "sample": "float32", "versions": [{ "name": "Mix" }, { "name": "Master", "mastering": true, "change": [limiter, named] }] }),
+            json!({ "sample": "float32", "matched": true, "versions": [{ "name": "Mix" }, { "name": "Master", "mastering": true, "change": [limiter, named] }] }),
         ),
         (
             "batch",

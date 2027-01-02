@@ -37,6 +37,8 @@ const USAGE: &str = r#"session bounce [song]... [options]
                            "layer":"Main","block":"7","bypass":true}]
   --versions <json>      several versions of each song, 16 at most, each its
                          own file: [{"name":"Loud","change":[...]}], or @file
+  --matched              each version's mix once more, all as loud as the
+                         quietest, to judge them by
   --json                 the report as JSON
   --socket, --session    which app, as `session do`"#;
 
@@ -95,6 +97,7 @@ fn parse(args: &[String], here: &std::path::Path) -> Result<Ask, String> {
             "--to" => request.folder = Some(here.join(value()?).to_string_lossy().into_owned()),
             "--change" => request.change = read_json(word, value()?, here)?,
             "--versions" => request.versions = read_json(word, value()?, here)?,
+            "--matched" => request.matched = true,
             "--json" => ask.json = true,
             "--socket" | "--session" => ask.app.extend([word.clone(), value()?.clone()]),
             flag if flag.starts_with("--") => return Err(format!("{flag}?\n\n{USAGE}")),
@@ -138,6 +141,9 @@ fn table(report: &BounceReport) -> String {
         }
         if let render::BouncePhase::Failed { why } = &song.phase {
             lines.push(format!("{}: not made: {why}", song.title));
+        }
+        if let Some(matched) = &song.matched {
+            lines.push(format!("  at {:.1} LUFS: {}", matched.integrated_lufs, matched.path));
         }
         if !song.silent.is_empty() {
             lines.push(format!("  silent, no file: {}", song.silent.join(", ")));
@@ -255,6 +261,12 @@ mod tests {
         std::fs::write(&file, format!(r#"[{{"name":"As it is"}},{{"name":"Quiet","change":{edit}}}]"#)).unwrap();
         let two = asked(&["--versions", &format!("@{}", file.display())]).unwrap();
         assert_eq!(two.versions.iter().map(|version| version.change.len()).collect::<Vec<_>>(), [0, 1]);
+        assert!(
+            asked(&["--versions", r#"[{"name":"A"},{"name":"B"}]"#, "--matched"])
+                .unwrap()
+                .matched
+        );
+        assert!(asked(&["--matched"]).is_err(), "of what?");
         assert!(asked(&["--versions", r#"[{"change":[]}]"#]).is_err(), "no name");
         assert!(asked(&["--change", "louder"]).is_err());
     }

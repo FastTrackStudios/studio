@@ -222,7 +222,7 @@ pub(crate) fn is_program(path: &Path) -> bool {
 /// The latest bounce's report.
 fn read_bounce(screen: &Screen) -> Option<BounceReport> {
     let answer = screen
-        .run_request(actions::Action::Listen(ListenAction::ReadBounce { id: None }))
+        .run_request(actions::Action::Listen(ListenAction::ReadBounce { id: None, within: None }))
         .ok()??;
     serde_json::from_value(answer).ok()
 }

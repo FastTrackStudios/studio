@@ -1,4 +1,4 @@
-# Every action, version 1.87
+# Every action, version 1.88
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1819,9 +1819,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `listen_hits` | A drum's hits cut out of the mix where they play, at the drum's folder (`sum`) and at each mic: level, attack, and how long the low note, the body and the attack each ring, ms to 20 dB down, followed for up to 8 s but never into the next hit. | reads |  | 1.0 |
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
 | `measure_mix` | Render a stretch of the whole mix and measure each of `tracks`, and the master: loudness (LUFS), true peak (dBTP), crest and spectrum, after the fader unless `post_fader` is false. | reads |  | 1.0 |
-| `compare` | Whether a change helps: a stretch before and after `change`, both at the same loudness. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
+| `compare` | Whether a change helps: a stretch before and after `change`, both at the same loudness. | reads | `change`?, `exact`?, `inline`?, `short`?, `source`?, `span` | 1.29 |
 | `trace_sound` | What's between tracks' sounds and the master, added up, read off the song at one time: every gain (trim, EQ output, sends, faders with their automation, folders and buses) and one curve of every EQ on the way, with each one's share; the other layers of the same drum beside it, and the ranges several EQs boost or cut together. | reads | `alone`?, `at`?, `tracks` | 1.80 |
-| `compare_sounds` | Two of the song, an export and any sound file, lined up in time and at the same loudness: what differs in words first, then loudness, tone in thirds of an octave, width, mono and punch (how far the hits stand out), overall and in each section. | reads | `a`?, `b`, `sections`?, `span`? | 1.76 |
+| `compare_sounds` | Two of the song, an export and any sound file, lined up in time and at the same loudness: what differs in words first, then loudness, tone in thirds of an octave, width, mono and punch (how far the hits stand out), overall and in each section. | reads | `a`?, `b`, `sections`?, `short`?, `span`? | 1.76 |
 | `measure_sections` | Each of the song's sections (its regions): how loud, whether it's one of the loud ones, and whether it's sung. | reads |  | 1.0 |
 | `render_points` | Write what's heard at each point over a stretch to a file of its own, for a person to listen to: 48 kHz, 32-bit float, stereo WAV, with its loudness. | reads |  | 1.0 |
 | `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |
@@ -1844,7 +1844,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `album` | Prepare, measure or audition a set's album, without changing the session. | reads | `command` | 1.16 |
 | `audition` | Something heard before it's kept: a file, a preset, a plug-in, on this machine's own output. | reads | `command` | 1.50 |
 | `start_bounce` | A bounce started in the background: a song's mix and stems, or a whole set's songs, each file with its loudness and true peak. | reads |  | 1.15 |
-| `read_bounce` | A bounce's report: the latest, or that one. | reads | `id`? | 1.15 |
+| `read_bounce` | A bounce's report: the latest, or that one. | reads | `id`?, `within`? | 1.15 |
 
 ## streaming
 
