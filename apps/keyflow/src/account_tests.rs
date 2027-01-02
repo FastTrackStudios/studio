@@ -11,6 +11,7 @@ use drive_access::{DocPath, DriveAccess, OrgId, SignIn};
 use drive_access_fake::{FakeDrive, Network};
 use keyflow_desktop_assembly::live::{Between, Person};
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::sharing::Sharing;
 use keyflow_pages::state::{Entry, Keyflow, Opener};
 use keyflow_pages::supply::{MarksKept, Offer, Reader, Supply};
 use project::Project as _;
@@ -18,6 +19,7 @@ use project::Project as _;
 use crate::desktop;
 use keyflow_web_assembly::account::{ASIDE, AccountSets, InMemory as Memory, Later, Place, Signs, Theirs, is_theirs, use_account_sets};
 use keyflow_web_assembly::rooms::{Heard, Met, Rooms, Say};
+use keyflow_web_assembly::sharing::ByLink;
 
 const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
 const HARBOR: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
@@ -164,6 +166,15 @@ impl Device {
             }),
             drive,
             rooms: |_, org, who, account| Some(Rooms::met(Rc::new(meets), org.clone(), who, account.clone())),
+            sharing: |drive, org, who| {
+                Some(Sharing(Rc::new(ByLink {
+                    drive: drive.clone(),
+                    org: org.clone(),
+                    who: who.to_owned(),
+                    home: "https://keyflow.example/editor".to_owned(),
+                    meets: Rc::new(|| Box::pin(async { Some(true) })),
+                })))
+            },
             leave: |_, _| {},
             kept: self.kept.clone(),
             unsent: self.unsent.clone(),
@@ -981,4 +992,25 @@ fn a_change_drive_refuses_is_kept_until_the_person_decides() {
     window.signed_out();
     let kept = desktop::entry(&device.path().join("Harbor Lights/Harbor Lights.session")).expect("a chart of this device");
     assert!(kept.text.contains("Am"));
+}
+
+#[test]
+fn a_song_of_the_account_is_shared_by_a_link_and_a_chart_of_the_device_is_not() {
+    let device = Device::new();
+    let mut window = device.window();
+    let sharing = |keyflow: Keyflow| keyflow.supply.peek().as_ref().and_then(|supply| supply.sharing.clone());
+    assert!(window.does(sharing).is_none(), "nobody is signed in");
+    window.signs_in();
+    let Sharing(links) = window.does(sharing).expect("signed in");
+    assert!(links.holds(HARBOR));
+    assert!(!links.holds(&window.entry("Paper Boats", false).from));
+    let link = pollster::block_on(links.make(HARBOR, "Harbor Lights", true)).expect("a link");
+    assert!(
+        link.address.starts_with("https://keyflow.example/editor#share=band/"),
+        "{}",
+        link.address
+    );
+    window.press("Sign out");
+    window.signed_out();
+    assert!(window.does(sharing).is_none(), "gone with the account");
 }

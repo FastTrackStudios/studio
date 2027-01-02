@@ -7,7 +7,8 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use drive_access::{DocPath, DriveAccess, DriveError, Level, OrgId, ProjectInfo, ShareInfo, ShareLink, ShareRequest};
-use keyflow_pages::sharing::{Answer, Link, Links};
+use keyflow_pages::sharing::{Answer, Link, Links, Sharing};
+use web_drive_access::WebDrive;
 
 use crate::place;
 
@@ -19,6 +20,22 @@ pub struct ByLink<D> {
     pub home: String,
     /// Whether Drive lets a link's holder in to work on a chart; none: it can't be asked now.
     pub meets: Rc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<bool>>>>>,
+}
+
+/// `who`'s charts of `org` shared by links that open in a browser.
+#[must_use]
+pub fn over(drive: &WebDrive, org: &OrgId, who: &str) -> Sharing {
+    let asked = drive.clone();
+    Sharing(Rc::new(ByLink {
+        drive: drive.clone(),
+        org: org.clone(),
+        who: who.to_owned(),
+        home: place::home(),
+        meets: Rc::new(move || {
+            let drive = asked.clone();
+            Box::pin(async move { drive.meets_guests().await })
+        }),
+    }))
 }
 
 /// Whether `project` holds the chart at `path`.
@@ -56,6 +73,10 @@ impl<D: DriveAccess + Clone> ByLink<D> {
 }
 
 impl<D: DriveAccess + Clone + 'static> Links for ByLink<D> {
+    fn holds(&self, from: &str) -> bool {
+        crate::account::is_theirs(from)
+    }
+
     fn are_offered(&self) -> Pin<Box<dyn Future<Output = bool>>> {
         let asked = (self.meets)();
         Box::pin(async move { asked.await == Some(true) })

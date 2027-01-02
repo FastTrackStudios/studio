@@ -35,6 +35,8 @@ pub struct Supply {
     /// that may read the clipboard unasked (iOS): what it's pressed with
     /// comes to [`crate::state::Keyflow::brought`].
     pub paste_button: Option<PasteButton>,
+    /// Puts words on the clipboard where the page itself can't (iOS); none: the page does.
+    pub copy: Option<Copier>,
     /// Charts aren't shared with other programs here (a phone's app): Home doesn't speak of editing together.
     pub alone: bool,
     /// Why Import can't keep a chart here, when it can't: said instead of
@@ -152,6 +154,16 @@ pub struct PasteButton(pub Rc<dyn Fn(Option<[f64; 4]>)>);
 
 impl PartialEq for PasteButton {
     fn eq(&self, other: &PasteButton) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Puts words on the system's clipboard, and says whether they are there (the app's).
+#[derive(Clone)]
+pub struct Copier(pub Rc<dyn Fn(&str) -> bool>);
+
+impl PartialEq for Copier {
+    fn eq(&self, other: &Copier) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }
