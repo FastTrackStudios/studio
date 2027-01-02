@@ -70,9 +70,11 @@ pub fn Line(line: LineTo) -> Element {
     let there = known.read().there.clone();
     rsx! {
         if let Some(there) = there {
-            div { style: "width:330px;", elsewhere_view::SongLine { there: there.clone(), on } }
-            if let Some(undisturbed) = undisturbed(&there, on) {
-                session_touch::UndisturbedSwitch { undisturbed }
+            div { style: "display:flex; align-items:center;",
+                div { style: "width:330px;", elsewhere_view::SongLine { there: there.clone(), on } }
+                if let Some(undisturbed) = undisturbed(&there, on) {
+                    session_touch::UndisturbedSwitch { undisturbed, small: true }
+                }
             }
         }
     }
