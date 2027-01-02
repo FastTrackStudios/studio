@@ -403,17 +403,41 @@ async function run() {
 
   // The song's mastering section beside the mixer (desktop) or from More (a
   // thumb's): a limiter put in it, and the song heard with it at one press.
-  const masteringWalk = async (app, tag, label) => {
-    const sheet = `[...document.querySelectorAll("[data-mastering-window], [data-touch-sheet], .st-sheet")].find((e) => e.querySelector("[data-touch-mastering]"))`;
-    check(`${tag}: the mastering section opens`, (await until(`!!document.querySelector("[data-touch-mastering=false]")`, 5000)) === true);
+  const masteringWalk = async (app, tag, label, open) => {
+    const section = `document.querySelector("[data-touch-mastering]")?.dataset.touchMastering`;
+    // Which device the song sounds on: this page only controls at first.
+    const mode = async (name) => {
+      if (label !== "desktop") await press("[data-touch=more]");
+      const button = `[data-mode-switch] [data-mode=${name}]`;
+      await until(`!!document.querySelector("${button}")`, 3000);
+      await press(button);
+      check(`${tag}: ${name} is chosen`, (await until(`document.querySelector("[data-mode-switch]")?.dataset.modeSwitch === "${name}"`, 5000)) === true);
+    };
+    await open();
+    check(`${tag}: the mastering section opens, and says where it's heard`, (await until(`${section} === "elsewhere"`, 5000)) === true, String(await js(section)));
     await press('[data-touch-to="Limiter"]');
-    check(`${tag}: a limiter is put in it`, (await until(`!!document.querySelector("[data-touch-mastered-by]")`, 5000)) === true, (await js(`${sheet}?.innerText`)) ?? "");
-    await press('[data-touch-switch="Hear mastering"]');
-    check(`${tag}: and the song is heard with it`, (await until(`!!document.querySelector("[data-touch-mastering=true]")`, 5000)) === true);
-    await wait(400);
+    check(`${tag}: a limiter is put in it`, (await until(`!!document.querySelector("[data-touch-mastered-by]")`, 5000)) === true);
+    await press("[data-touch=shut], [data-touch=sheet-close]");
+    await mode("synced");
+    await open();
+    check(`${tag}: a song that plays here starts as its mix`, (await until(`${section} === "false"`, 5000)) === true, String(await js(section)));
+    const hear = `[...document.querySelectorAll("[data-touch-switch]")].find((e) => e.dataset.touchSwitch.replace(/\\s/g, " ") === "Hear mastering")`;
+    await js(`${hear}?.click()`);
+    check(`${tag}: and is heard with the section`, (await until(`${section} === "true"`, 5000)) === true, String(await js(section)));
+    // How much it changes the loudness is measured by the engine as it plays.
+    const play = "[data-touch=play], [data-home-press=play-song]";
+    const plays = `/Pause/.test((document.querySelector("${play}")?.ariaLabel ?? "") + (document.querySelector("${play}")?.title ?? ""))`;
+    if (!(await js(plays))) await press(play);
+    const words = `document.querySelector("[data-touch-mastering] small")?.innerText`;
+    check(`${tag}: its loudness is measured as it plays`, (await until(`/ dB |As loud as/.test(${words})`, 30000)) === true, `${await js(words)}, engine ${await js(`document.documentElement.dataset.engine`)}`);
     await shot(`${app.name}-${label}-mastering`);
-    await press('[data-touch-switch="Hear mastering"]');
-    check(`${tag}: and without it again`, (await until(`!!document.querySelector("[data-touch-mastering=false]")`, 5000)) === true);
+    await js(`${hear}?.click()`);
+    check(`${tag}: and without it again`, (await until(`${section} === "false"`, 5000)) === true);
+    if (await js(plays)) await press(play);
+    await press("[data-touch=shut], [data-touch=sheet-close]");
+    check(`${tag}: and is put away`, (await until(`!document.querySelector("[data-touch-mastering]")`, 3000)) === true);
+    await mode("control");
+    if (label !== "desktop") await press("[data-touch=sheet-away]");
   };
 
   // Run before the page's own code: `ear()` is the peak of what reaches the
@@ -1001,12 +1025,11 @@ async function run() {
     await until(`!!document.querySelector("[data-touch-tab=TCP]")`, 3000);
     await tap("[data-touch=position]");
     check(`${tag}: and shows it again`, (await until(`!!document.querySelector("[data-touch=play]")`, 3000)) === true);
-    await tap("[data-touch=more]");
-    await until(`!!document.querySelector("[data-touch=mastering]")`, 3000);
-    await tap("[data-touch=mastering]");
-    await masteringWalk(app, tag, label);
-    await tap("[data-touch=shut]");
-    await until(`!document.querySelector("[data-touch-mastering]")`, 3000);
+    await masteringWalk(app, tag, label, async () => {
+      if (!(await js(`!!document.querySelector("[data-touch=mastering]")`))) await tap("[data-touch=more]");
+      await until(`!!document.querySelector("[data-touch=mastering]")`, 3000);
+      await tap("[data-touch=mastering]");
+    });
   };
 
   try {
@@ -1095,10 +1118,7 @@ async function run() {
             await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
             if (app.name === "session" && tab === "Mixer") {
               await effectWalk(app, tag);
-              await press("[data-mastering=open]");
-              await masteringWalk(app, tag, label);
-              await press("[data-mastering=open]");
-              check(`${tag}: and put away`, (await until(`!document.querySelector("[data-mastering-window]")`, 3000)) === true);
+              await masteringWalk(app, tag, label, () => press("[data-mastering=open]"));
             }
           }
         }

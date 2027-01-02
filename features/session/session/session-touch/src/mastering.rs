@@ -143,6 +143,11 @@ fn Section(mastering: Option<Mastering>, project: ReadSignal<ProjectState>, run:
                 }
                 Switch { on: on && !is_empty, name: "Hear mastering", on_press: move |()| if !is_empty { hear.call(!on) } }
             }
+        } else {
+            // A page that only controls: what plays the song is elsewhere.
+            div { class: "st-all", "data-touch-mastering": "elsewhere",
+                span { class: "n", style: "opacity:.7;", "Heard where the song plays. To play it here, choose Synced, Follow or Full." }
+            }
         }
         for Row { block, id, layer, name, on } in shown() {
             {

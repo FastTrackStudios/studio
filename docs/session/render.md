@@ -120,7 +120,8 @@ Mastering** on a phone.
   it's refused.
 - Its effects are edited as any chain's, with the owner `"mastering"`:
   `effects.add_block` with `{"owner": "mastering", "layer": "Main", …}`.
-- In a browser it's heard the same way; a browser has no export of its own.
+- In a browser it's heard the same way once the page plays the song itself
+  (Synced, Follow or Full; in Control it says so). A browser has no export of its own.
   A song played on another computer is switched there.
 - A Session from before this reads the song and leaves the section alone in a
   session folder; a `.session` text that has one it can't read.
