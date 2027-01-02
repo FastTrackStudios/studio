@@ -400,7 +400,11 @@ impl EnginePlayer {
         let engine = self.engine.borrow();
         let on = engine.mastering.as_ref() == Some(song);
         #[cfg(target_arch = "wasm32")]
-        let louder = engine.js.as_ref().filter(|_| on && engine.loaded.as_ref() == Some(song)).and_then(web::mastering_louder_db);
+        let louder = engine
+            .js
+            .as_ref()
+            .filter(|_| on && engine.loaded.as_ref() == Some(song))
+            .and_then(web::mastering_louder_db);
         #[cfg(not(target_arch = "wasm32"))]
         let louder = None::<f64>;
         (on, louder.map(|db| (db * 10.0).round() / 10.0))

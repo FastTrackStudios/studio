@@ -948,8 +948,13 @@ pub fn Studio(ready: Ready) -> Element {
         let players = players.clone();
         Rc::new(move |said: Option<bool>| {
             let here = at.peek();
-            let (Some(engine), Some(id)) = (players.engine(), library::setlist_of(&here.stack)) else { return (false, None) };
-            let song = SongOf { setlist: id.0, song: here.song };
+            let (Some(engine), Some(id)) = (players.engine(), library::setlist_of(&here.stack)) else {
+                return (false, None);
+            };
+            let song = SongOf {
+                setlist: id.0,
+                song: here.song,
+            };
             if let Some(on) = said {
                 engine.hear_mastering(&song, on);
             }
