@@ -863,6 +863,9 @@ pub use self::listening::*;
 mod analysis;
 pub use self::analysis::*;
 
+mod trace;
+pub use self::trace::*;
+
 mod sound;
 pub use self::sound::*;
 

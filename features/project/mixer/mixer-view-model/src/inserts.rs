@@ -34,6 +34,8 @@ pub enum Ask {
     RenderStems(Vec<TrackId>),
     TransferMix,
     CompareInserts(Owner),
+    /// Every EQ and gain between a track and the master, in a panel.
+    TraceSound(TrackId),
     ShowOnly(TrackId, bool),
     Replace(Option<BlockId>),
     Freeze(TrackId),
@@ -788,6 +790,13 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
         checked: false,
         edit: Ask::Replace(None),
     });
+    if let Owner::Track(track) = owner {
+        rows.push(Row::Pick {
+            label: "EQ and level to the master…".into(),
+            checked: false,
+            edit: Ask::TraceSound(track),
+        });
+    }
     if blocks.is_empty() {
         return rows;
     }
