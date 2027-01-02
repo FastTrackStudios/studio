@@ -9,7 +9,7 @@ mod history;
 mod panel;
 mod tools;
 use dioxus::prelude::*;
-use eq_dsp::{PhaseMode, Placement, ProportionalQ, host, stage};
+use eq_dsp::stage;
 use face::hardware::{self, Design};
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
@@ -38,39 +38,7 @@ const RATE: f64 = 48_000.0;
 /// slope, designed by `eq_dsp` as the engine designs it. A shape the face
 /// doesn't draw counts as flat.
 pub fn response(value: &dyn Fn(&str, f64) -> f64, hz: &[f64]) -> Vec<f64> {
-    let bands = (0..eq::BANDS)
-        .filter_map(|band| {
-            let of = |id: &str, fallback: f64| value(&eq::band_id(id, band), fallback);
-            let (on, shape, freq, _) = eq::band_default(band);
-            if of(eq::id::BAND_ON, f64::from(u8::from(on))) < 0.5 || of(eq::id::BAND_BYPASS, 0.0) > 0.5 {
-                return None;
-            }
-            Some(host::CanonicalBandConfig {
-                used: true,
-                enabled: true,
-                freq_hz: of(eq::id::BAND_FREQ, freq).min(RATE * 0.49),
-                gain_db: of(eq::id::BAND_GAIN, 0.0),
-                q: stage::band_q(of(eq::id::BAND_Q, 1.0)),
-                shape: of(eq::id::BAND_SHAPE, shape as f64).round() as u32,
-                slope: of(eq::id::BAND_SLOPE, 2.0),
-                placement: Placement::from_index(of(eq::id::BAND_PLACEMENT, 0.).round() as u32),
-                stream: 0,
-            })
-        })
-        .collect::<Vec<_>>();
-    let mode = PhaseMode::from_params(
-        value(eq::id::PHASE_MODE, 0.).round() as usize,
-        value(eq::id::LINEAR_PHASE_RES, 1.).round() as usize,
-    );
-    let interaction = ProportionalQ::from_index(value(eq::id::PROPORTIONAL_Q, 0.).round() as usize);
-    host::response_db(
-        &bands,
-        RATE,
-        mode,
-        interaction,
-        stage::gain_scale(value(eq::id::GAIN_SCALE, 100.)),
-        hz,
-    )
+    stage::bands_db(value, RATE, hz)
 }
 
 /// The response's frequencies: 20 Hz to 20 kHz, evenly in octaves.

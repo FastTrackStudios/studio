@@ -2,6 +2,7 @@
 //! before choosing another band so nearby adjustments do not pile up.
 use super::*;
 use eq_dsp::analyzer::{AnalyzerSnapshot, fft::RealFft};
+use eq_dsp::{PhaseMode, ProportionalQ, host};
 
 pub(super) type Bell = (f64, f64, f64);
 const POINTS: usize = 121;

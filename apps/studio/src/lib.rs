@@ -166,6 +166,7 @@ pub mod signal_live;
 mod signed;
 pub mod song_views;
 mod songs_drive;
+mod sound_path;
 pub mod stage;
 pub mod stage_pane;
 pub mod standby;
