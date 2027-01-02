@@ -215,6 +215,7 @@ mod tests {
             })),
             levels: None,
             mastering: None,
+            rests: Default::default(),
         };
         let song = SongOf {
             setlist: "s".into(),

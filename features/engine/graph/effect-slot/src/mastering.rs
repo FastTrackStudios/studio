@@ -31,6 +31,8 @@ const SILENT: f64 = 1e-9;
 #[derive(Default)]
 struct Shared {
     wanted: AtomicBool,
+    /// What went out last was the mastered mix, all of it.
+    heard: AtomicBool,
     /// How much louder the mastered mix is, dB, as `f32` bits; NaN until known.
     louder: AtomicU32,
 }
@@ -42,6 +44,13 @@ impl Controller {
     /// Hear the mastered mix (`true`) or the mix, from the next block.
     pub fn hear(&self, mastering: bool) {
         self.0.wanted.store(mastering, Ordering::Release);
+    }
+
+    /// The mastered mix is what goes out now: not before its level is known,
+    /// whatever was asked.
+    #[must_use]
+    pub fn is_heard(&self) -> bool {
+        self.0.heard.load(Ordering::Acquire)
     }
 
     /// How much louder the mastered mix is than the mix, dB; none until half
@@ -233,6 +242,7 @@ impl Processor for MasteringMatch {
                 };
             }
         }
+        self.shared.heard.store(self.share >= 1.0, Ordering::Release);
         if self.unsettled == 0 && self.mix.shown >= SILENT && self.mastered.shown >= SILENT {
             let louder = 10.0 * libm::log10(self.mastered.shown / self.mix.shown);
             self.shared.louder.store((louder as f32).to_bits(), Ordering::Release);

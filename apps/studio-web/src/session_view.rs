@@ -31,8 +31,11 @@ pub type Keep = Rc<dyn Fn(&ProjectState, &ProjectState)>;
 pub type Levels = Rc<dyn Fn() -> Vec<(mixer::StripId, mixer::Levels)>>;
 
 /// The song through its mastering section or not (`Some`, said by a press),
-/// whether it is now, and how much louder that makes it, dB.
-pub type Mastering = Rc<dyn Fn(Option<bool>) -> (bool, Option<f64>)>;
+/// what it goes out through now, and how much louder that makes it, dB.
+#[cfg(feature = "session-pages")]
+pub type Mastering = Rc<dyn Fn(Option<bool>) -> (session_touch::Through, Option<f64>)>;
+#[cfg(not(feature = "session-pages"))]
+pub type Mastering = Rc<dyn Fn(Option<bool>)>;
 
 /// What plays the set, and where edits go too: compared by reference (a prop).
 #[derive(Clone)]
@@ -44,6 +47,8 @@ pub struct Played {
     pub levels: Option<Levels>,
     /// The song's mastering section heard, where something sounds here.
     pub mastering: Option<Mastering>,
+    /// Who asks for the edits this page hasn't kept yet.
+    pub rests: crate::engine::Rests,
 }
 
 impl PartialEq for Played {
@@ -397,7 +402,7 @@ mod views {
         let levels = played.levels.clone();
         // The song with its mastering section or without, and the section itself.
         let mut section = use_signal(|| false);
-        let mut mastered = use_signal(|| (false, None::<f64>));
+        let mut mastered = use_signal(|| (session_touch::Through::Mix, None::<f64>));
         let mastering = played.mastering.clone();
         let hear = use_callback({
             let mastering = mastering.clone();
@@ -453,7 +458,7 @@ mod views {
             })
         });
         let hearing = can_hear.then(|| session_touch::Mastering {
-            on: mastered().0,
+            through: mastered().0,
             louder_db: mastered().1,
             hear,
         });
@@ -468,7 +473,7 @@ mod views {
                 if on_mixer {
                     button { "data-mastering": "open", aria_pressed: "{section}", style: "flex:none; align-self:center; height:28px; padding:0 12px; border:1px solid var(--rule-soft, #3a3a40); border-radius:6px; background:transparent; color:inherit; font-size:13px; cursor:pointer;",
                         onclick: move |_| section.toggle(),
-                        if mastered().0 { "Mastering · on" } else { "Mastering" }
+                        if mastered().0 == session_touch::Through::Mastering { "Mastering · on" } else { "Mastering" }
                     }
                 }
             }
@@ -567,6 +572,7 @@ mod views {
                     keep: Some(keep),
                     levels: None,
                     mastering: None,
+                    rests: Default::default(),
                 },
             );
             source
@@ -607,6 +613,7 @@ mod views {
                 keep: Some(Rc::new(move |_, now| keeping.borrow_mut().clone_from(now))),
                 levels: None,
                 mastering: None,
+                rests: Default::default(),
             };
             let song = SongOf {
                 setlist: "s".into(),
@@ -725,6 +732,7 @@ mod views {
                 })),
                 levels: None,
                 mastering: None,
+                rests: Default::default(),
             };
             rsx! {
                 div { style: "position:relative; width:1440px; height:900px;",
@@ -838,6 +846,7 @@ mod views {
                     keep: None,
                     levels: None,
                     mastering: None,
+                    rests: Default::default(),
                 },
             );
             let mut does = |action| source.execute(Edit::Transport(action), 0.0).unwrap();

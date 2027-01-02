@@ -131,6 +131,20 @@ pub enum StartError {
     Graph(#[from] GraphError),
 }
 
+/// What the song goes out through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Heard {
+    /// Its mix.
+    Mix,
+    /// Its mix still: the mastering section, once half a second has sounded.
+    Waits,
+    /// Its mastering section.
+    Mastered,
+    /// Its mix, though the section was asked for: nothing in it plays here.
+    Nothing,
+}
+
 /// Where the engine is, for the page to show: read after each block or
 /// few (the worklet posts it).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,6 +162,8 @@ pub struct Report {
     /// step, seconds (negative: ahead), and the round trip to the show's
     /// clock, ms.
     pub following: Option<follow::Following>,
+    /// What the song is heard through, as it sounds and not as it was asked.
+    pub mastering: Heard,
     /// How much louder the song is through its mastering section, dB, which
     /// it's turned down by while that's heard.
     pub mastering_louder_db: Option<f64>,
@@ -374,11 +390,11 @@ impl WebEngine {
             Command::Mastering(on) => {
                 // Put in once; then only the one or the other is heard.
                 if on || self.mastering.is_some() {
-                    let is_new = self.mastering.replace(on).is_none();
+                    self.mastering = Some(on);
                     if let Some(mastered) = &self.mastered {
                         mastered.hear(on);
                     }
-                    if is_new {
+                    if on && self.mastered.is_none() {
                         self.follow().map_err(|why| Refused::Graph { why: why.to_string() })?;
                     }
                 }
@@ -802,6 +818,12 @@ impl WebEngine {
             master: self.master_meter.levels(),
             tracks: self.meters.iter().map(|(track, meter)| (track.0, meter.levels())).collect(),
             following: self.follow.report(),
+            mastering: match (&self.mastered, self.mastering) {
+                (Some(mastered), _) if mastered.is_heard() => Heard::Mastered,
+                (Some(_), Some(true)) => Heard::Waits,
+                (None, Some(true)) => Heard::Nothing,
+                _ => Heard::Mix,
+            },
             mastering_louder_db: self
                 .mastered
                 .as_ref()

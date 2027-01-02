@@ -122,7 +122,9 @@ Mastering** on a phone.
   `effects.add_block` with `{"owner": "mastering", "layer": "Main", …}`.
 - In a browser it's heard the same way once the page plays the song itself
   (Synced, Follow or Full; in Control it says so). A browser has no export of its own.
-  A song played on another computer is switched there.
+  A song played on another computer is switched there. The switch is on only
+  while the section is what you hear: half on until the song has sounded for
+  half a second, and it says so if nothing in the section can play there.
 - A Session from before this (API before 1.86) can't open a song that has
   one, as a `.session` alone or in its folder with its history. It says the
   song was made with a newer Session and leaves the `.session` as it was.
