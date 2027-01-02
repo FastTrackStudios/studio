@@ -561,8 +561,8 @@ pub fn TuningEditor(
             }
         })
     };
+    let serving = use_hook(|| Rc::new(RefCell::new(None::<Rc<Served>>)));
     if let Some(remote) = &remote {
-        let serving = use_hook(|| Rc::new(RefCell::new(None::<Rc<Served>>)));
         let served = Rc::new(Served {
             key: Box::new(move |key| press_key.call(key)),
             geometry: {
@@ -580,13 +580,13 @@ pub fn TuningEditor(
         });
         remote.serve(served.clone());
         *serving.borrow_mut() = Some(served);
-        let remote = remote.clone();
-        use_drop(move || {
-            if let Some(served) = serving.borrow().as_ref() {
-                remote.leave(served);
-            }
-        });
     }
+    let served_by = remote.clone();
+    use_drop(move || {
+        if let (Some(remote), Some(served)) = (&served_by, serving.borrow().as_ref()) {
+            remote.leave(served);
+        }
+    });
 
     // ── a value turned in the bar ───────────────────────────────────────
     let turned_by = {

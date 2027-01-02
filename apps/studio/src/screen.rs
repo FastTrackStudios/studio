@@ -6362,14 +6362,18 @@ pub fn App() -> Element {
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // Every effect panel draws from the faces library, and opens with the
     // look this person chose for its effect.
-    let faces = if crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32") {
-        let faces = effect_panel::window::use_faces_on_demand(crate::faces::library);
-        let (opened, library) = (screen.clone(), faces.library.clone());
-        use_future(move || looks_ahead(opened.clone(), library.clone()));
-        faces
-    } else {
-        effect_panel::window::use_faces_provider(crate::faces::library_read)
-    };
+    let later = crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32");
+    let library = if later { crate::faces::library } else { crate::faces::library_read };
+    let faces = effect_panel::window::use_faces_from(library, later);
+    let (opened, library) = (screen.clone(), faces.library.clone());
+    use_future(move || {
+        let (opened, library) = (opened.clone(), library.clone());
+        async move {
+            if later {
+                looks_ahead(opened, library).await;
+            }
+        }
+    });
     use_hook(|| screen.installed_looks.library.set(faces.library.clone()).ok());
     use_context_provider(|| effect_panel::window::OpensWith(screen.effect_looks));
     use_context_provider(|| effect_panel::window::At(PLACE));
@@ -10192,9 +10196,7 @@ pub fn ArrangementHere(
             media: Some(media),
         })
     });
-    if let Some(waves) = waves {
-        use_context_provider(|| waves);
-    }
+    use_hook(|| waves.map(provide_context));
     // Lighting items' colour strips, when the engine's in this process
     // (their workers are threads of its own).
     use_input_sources(&screen);
@@ -10204,9 +10206,7 @@ pub fn ArrangementHere(
             timeline_view::ItemPictures(studio_assembly::item_pictures(move || engine.upgrade()?.session_folder()))
         })
     });
-    if let Some(pictures) = pictures {
-        use_context_provider(|| pictures);
-    }
+    use_hook(|| pictures.map(provide_context));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord

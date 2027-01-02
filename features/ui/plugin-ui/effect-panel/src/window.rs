@@ -94,6 +94,17 @@ pub struct PanelLibrary {
 }
 
 impl PanelLibrary {
+    /// `library`, read already, and its folders watched.
+    fn watching(library: Library) -> Self {
+        let library = Arc::new(RwLock::new(library));
+        Self {
+            reads: face_library::watch(&library, RELOAD),
+            library,
+            loads: false,
+            ..Self::loading()
+        }
+    }
+
     fn deferred(start: fn() -> Library) -> Self {
         Self {
             start: Rc::new(std::cell::Cell::new(Some(start))),
@@ -295,15 +306,7 @@ pub(crate) fn use_held_tempo(mut held: Held) -> Held {
 /// a file in them changes: on a thread of its own ([`face_library::watch`]),
 /// this window's only told of it.
 pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
-    let library = use_hook(|| {
-        let library = Arc::new(RwLock::new(library()));
-        PanelLibrary {
-            reads: face_library::watch(&library, RELOAD),
-            library,
-            loads: false,
-            ..PanelLibrary::loading()
-        }
-    });
+    let library = use_hook(|| PanelLibrary::watching(library()));
     use_panel_library(library)
 }
 
@@ -323,6 +326,19 @@ pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> 
 /// needs a face. Windows without effects never read the factory.
 pub fn use_faces_on_demand(start: fn() -> Library) -> Faces {
     let library = use_hook(|| PanelLibrary::deferred(start));
+    use_panel_library(library)
+}
+
+/// [`use_faces_on_demand`] when `later`, [`use_faces_provider`] when not: as
+/// it was at the first render, one and the same hook either way.
+pub fn use_faces_from(library: fn() -> Library, later: bool) -> Faces {
+    let library = use_hook(|| {
+        if later {
+            PanelLibrary::deferred(library)
+        } else {
+            PanelLibrary::watching(library())
+        }
+    });
     use_panel_library(library)
 }
 
