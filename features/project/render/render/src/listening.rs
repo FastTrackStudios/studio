@@ -1103,6 +1103,12 @@ pub enum ListenAction {
     Listen(Listen),
     /// Compare a proposed mix on an offline copy.
     Compare(Compare),
+    /// Two of the song, an export and any sound file, lined up in time and at
+    /// the same loudness: what differs in words first, then loudness, tone in
+    /// thirds of an octave, width, mono and punch (how far the hits stand
+    /// out), overall and in each section. For judging by: it changes nothing.
+    /// The song is rendered whole, so it takes as long as an export.
+    CompareSounds(crate::CompareSounds),
     /// LISTEN_HITS.
     ListenHits(ListenHits),
     /// LISTEN_ALIGN, without `apply`.
@@ -1235,6 +1241,7 @@ impl ListenAction {
                 _ => Ok(()),
             },
             ListenAction::Listen(listen) => listen.check(),
+            ListenAction::CompareSounds(compare) => compare.check(),
             ListenAction::ListenHits(hits) => hits.check(),
             ListenAction::AlignMics(align) => align.check(),
             ListenAction::MeasureMix(measure) => measure.check(),
@@ -1285,6 +1292,10 @@ pub enum ListenError {
     NoBlock,
     #[error("there's no track {}", track.0)]
     NoSuchTrack { track: TrackId },
+    #[error("two sounds are compared: the song and a file, or two files")]
+    SameSound,
+    #[error("a sound file needs its path")]
+    NoFile,
     #[error("a piece needs its hits")]
     NoHits,
     #[error("{at} isn't a time")]
@@ -1333,6 +1344,9 @@ pub trait Listening {
     fn listen(&self, request: Listen) -> Result<Heard, ListenError>;
 
     fn listen_hits(&self, request: ListenHits) -> Result<HitsHeard, ListenError>;
+
+    /// [`ListenAction::CompareSounds`].
+    fn compare_sounds(&self, request: crate::CompareSounds) -> Result<crate::SoundsCompared, ListenError>;
 
     fn align_mics(&self, request: AlignMics) -> Result<Alignment, ListenError>;
 

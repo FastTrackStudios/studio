@@ -94,6 +94,18 @@ pub trait Mixdown: Send + Sync {
     /// The song as it is now.
     fn song(&self) -> SongNow;
 
+    /// The sound file at `path` (from the song's folder, or a whole path),
+    /// interleaved stereo at `rate`; a mono one on both sides.
+    ///
+    /// # Errors
+    ///
+    /// This mix reads no files (unless it says otherwise), or that one
+    /// isn't there, doesn't read, or is over [`MAX_SOUND_S`](crate::MAX_SOUND_S).
+    fn sound_file(&self, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+        let _ = rate;
+        Err(alloc::format!("{path}: this mix reads no files"))
+    }
+
     /// A fresh mix of the song as it is now, hearing `hears` (the master,
     /// some tracks soloed as the solo buttons would, or one point of the
     /// mix), playing from `from` seconds. Nothing past `upto` is asked for,

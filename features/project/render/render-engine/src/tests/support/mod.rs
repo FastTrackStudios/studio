@@ -117,6 +117,11 @@ impl Mixdown for Tones {
         }
     }
 
+    fn sound_file(&self, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+        assert_eq!(rate, RATE, "a test's files are at the mix's rate");
+        crate::files::read_float(&crate::files::on_disk(&self.folder, path)).map_err(|why| why.to_string())
+    }
+
     fn start(&self, hears: &Hears, from: f64, _upto: f64) -> Result<Box<dyn Mixing>, String> {
         let at = 2 * (from * f64::from(RATE)).round().max(0.0) as usize;
         Ok(Box::new(Playing {
