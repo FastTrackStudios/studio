@@ -477,12 +477,14 @@ mod tests {
 }
 
 /// The launcher has one list. Only a press can start a visit.
-pub(crate) fn use_library() {
+///
+/// An app that lists none (not `listing`) asks nobody and offers none.
+pub(crate) fn use_library(known: Memo<Known>, listing: bool) {
     use elsewhere_view::Library;
     use launcher_view::OtherSessions;
-    let known = use_known();
     let mut cached = use_signal(|| {
         machines()
+            .filter(|_| listing)
             .and_then(|m| std::fs::read(m.folder.join("other-sessions.json")).ok())
             .and_then(|bytes| serde_json::from_slice::<Library>(&bytes).ok())
             .unwrap_or_default()
@@ -490,6 +492,9 @@ pub(crate) fn use_library() {
     let mut pending = use_signal(|| None::<(String, u64)>);
     let list = use_memo(move || cached.read().list(&known.read(), pending.read().as_ref()));
     use_future(move || async move {
+        if !listing {
+            return;
+        }
         loop {
             if let Some(m) = machines() {
                 let devices = known.peek().clone();
@@ -563,7 +568,7 @@ pub(crate) fn use_library() {
             pending.set(None);
         });
     };
-    use_context_provider(|| OtherSessions {
+    let offered = move || OtherSessions {
         create_here: true,
         set: elsewhere_view::SET,
         settings: Callback::new(move |()| rsx! { Computers {} }),
@@ -586,5 +591,6 @@ pub(crate) fn use_library() {
                 _ = transport::Transport::execute(&*m.engine.transport, transport::TransportAction::Stop);
             }
         }),
-    });
+    };
+    use_hook(|| listing.then(|| provide_context(offered())));
 }

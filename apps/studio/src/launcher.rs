@@ -1241,7 +1241,7 @@ pub fn LauncherPanel() -> Element {
     // The busk, one for every Ignition tab (its GO MODE and stage view
     // global across them), on walk-in until someone plays; its clock.
     let on_lights = use_memo(move || at.read().tab().is_some_and(Tab::is_lights));
-    let busk = crate::lights_busk::use_shown(screen.clone(), on_lights);
+    let busk = crate::lights_busk::use_shown(on_lights);
     // BLIND, the one part of the busk the page itself shows: the page
     // re-renders when it changes, not on every change of the busk.
     let blind = use_memo(move || busk.read().view == launcher_model::busk::View::Blind);
@@ -1273,15 +1273,12 @@ pub fn LauncherPanel() -> Element {
             song,
         },
     );
-    if crate::launch::product() == crate::launch::Product::Session {
-        crate::machines::use_library();
-    }
+    let known = crate::machines::use_known();
+    crate::machines::use_library(known, crate::launch::product() == crate::launch::Product::Session);
     // A phone's other computers: listed on its Home, and a song on one is a
     // set of its own (a window has its chip, and shows the song itself).
-    let elsewhere = cfg!(feature = "phone").then(|| {
-        let known = crate::machines::use_known();
-        use_memo(move || crate::machines::as_a_set(&known.read()))
-    });
+    let phone = cfg!(feature = "phone");
+    let elsewhere = use_memo(move || if phone { crate::machines::as_a_set(&known.read()) } else { None });
     let go = {
         let (screen, loader, editing) = (screen.clone(), loader.clone(), editing.clone());
         move |next: Where| {
@@ -1297,7 +1294,7 @@ pub fn LauncherPanel() -> Element {
                 Some(setlist) if setlist.0 == elsewhere_view::SET => {
                     loader.close();
                     reads.set(std::collections::HashMap::new());
-                    order.set(elsewhere.and_then(|elsewhere| elsewhere.peek().clone()));
+                    order.set(elsewhere.peek().clone());
                 }
                 Some(setlist) if order.peek().as_ref().map(|order| &order.id) != Some(&setlist) => {
                     // The Overview from the setlist's own information,
@@ -1613,9 +1610,12 @@ pub fn LauncherPanel() -> Element {
     }
     // A song elsewhere came, or another there: shown, on the Session set's
     // first page. Left: Home, where the computers are.
-    if let Some(elsewhere) = elsewhere {
+    use_effect({
         let mut go = go.clone();
-        use_effect(move || {
+        move || {
+            if !phone {
+                return;
+            }
             let set = Opened::Setlist(SetlistId(elsewhere_view::SET.into()));
             let here = at.peek().clone();
             let home = Where::at(here.place).within(here.app);
@@ -1626,8 +1626,8 @@ pub fn LauncherPanel() -> Element {
                 false if there => go(home),
                 false => {}
             }
-        });
-    }
+        }
+    });
     // Live: the set showing is the one open, on the song showing.
     let current = screen.set.read().current;
     let shown = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().sets().shown.clone());

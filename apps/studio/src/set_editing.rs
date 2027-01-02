@@ -96,13 +96,15 @@ pub fn use_keeping(screen: &Screen, shown: Shown) -> Keeping {
         let keeping = keeping.clone();
         move |change: Change| keeping.act(change)
     });
-    if use_hook(|| keeping.on().is_some()) {
-        use_context_provider(|| Editing { shelf: shelf.into(), act });
-        // Read at once, on their thread: a window that opens on no page of
-        // its own (Ignition over a song, or with nothing open) goes nowhere
-        // before a set is looked at from its sheet.
-        use_hook(|| keeping.read());
-    }
+    use_hook(|| {
+        if keeping.on().is_some() {
+            provide_context(Editing { shelf: shelf.into(), act });
+            // Read at once, on their thread: a window that opens on no page of
+            // its own (Ignition over a song, or with nothing open) goes nowhere
+            // before a set is looked at from its sheet.
+            keeping.read();
+        }
+    });
     keeping
 }
 
