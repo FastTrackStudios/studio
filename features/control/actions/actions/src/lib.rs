@@ -315,8 +315,8 @@ pub enum ActionError {
     /// Show mode is on (`show_mode::Mode::lets`).
     #[error("the show is on, and {name} waits until {until}")]
     Locked { name: String, until: String },
-    /// Somebody listens (`show_mode::Listening`): an agent's edit isn't
-    /// made, and a listen that waited its minute isn't either.
+    /// Somebody listens (`show_mode::Listening`): what an agent would change
+    /// isn't ([`Entry::leaves_the_sound`]), and a listen that waited its minute isn't either.
     #[error(
         "somebody is listening, and {name} waits until they've finished (show_mode.stop_listening). Reading is fine; \
          listen.start_render and listen.start_bounce wait in the queue by themselves"
@@ -378,7 +378,12 @@ pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry,
 /// contract has. What key bindings and control surfaces ask before they
 /// bind a name (`key_bindings::KeyBindings::apply`).
 pub fn is_action(name: &str) -> bool {
-    resolve(CATALOG, name).is_ok()
+    entry_named(name).is_some()
+}
+
+/// The catalog's entry for the action `name` names, if it's one's.
+pub fn entry_named(name: &str) -> Option<&'static Entry> {
+    resolve(CATALOG, name).ok()
 }
 
 impl Action {

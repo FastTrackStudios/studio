@@ -209,13 +209,6 @@ fn a_show_takes_what_plays_it_and_saves_between_songs() {
 }
 
 #[test]
-fn listening_keeps_agents_from_editing_and_nothing_else() {
-    let listening = Listening { since: 3 };
-    let lets = [Class::Live, Class::Edit, Class::Background, Class::Save].map(|class| listening.lets_an_agent(class));
-    assert_eq!(lets, [true, false, true, true]);
-}
-
-#[test]
 fn background_work_waits_for_a_show_and_for_whoever_listens() {
     let quiet = ShowModeNow::default();
     let show = ShowModeNow {

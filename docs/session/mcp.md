@@ -219,9 +219,12 @@ listens, here or on a phone, and `show_mode_stop_listening` that they've
 finished; the app's status list (F8) has the same switch.
 `read_get_show_mode` answers `listening` with since when. Meanwhile:
 
-- reading, playing and a person's own edits in the app go on;
-- an edit over MCP, the command line or the control socket is refused with
-  `somebody_listens`, and a history step begun before can still be ended;
+- reading goes on, and everything a person does in the app, on a phone or in
+  a browser;
+- over MCP, the command line or the control socket, whatever changes the song
+  or what plays is refused with `somebody_listens`: faders, mute and solo,
+  play and stop too. What an agent may still do is save, end a history step
+  begun before, cancel a job and end the listening itself;
 - a render or a bounce in the background waits at its next block, and goes on
   afterwards. A listen or measurement that answers when it's done waits for a
   minute at most and is then refused the same way: nothing was rendered;

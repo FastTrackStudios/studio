@@ -283,6 +283,12 @@ pub(crate) fn dropouts_word(n: u64) -> String {
     count(n as usize, "dropout", "dropouts")
 }
 
+/// Whether `job` stands still while somebody listens: what can be stopped
+/// asks for its turn, and says so itself when that's all it does.
+fn waits(job: &Job, listening: bool) -> bool {
+    listening && job.cancellable && !job.cancelled && !job.label.starts_with("Waiting")
+}
+
 fn job_text(job: &Job) -> String {
     if job.cancelled {
         return format!("Stopping {}", job.label);
@@ -473,10 +479,14 @@ pub(crate) fn describe(screen: &Screen) -> serde_json::Value {
 fn JobsList() -> Element {
     let screen: Screen = use_context();
     let jobs = (screen.status.jobs)();
+    let listening = (screen.status.listening)();
     rsx! {
         for job in jobs.into_iter().rev(){
             div{key:"{job.id.0}",style:"flex:none;display:flex;align-items:center;gap:8px;padding:5px 12px;",
-                span{style:"flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;",title:"{job.label}","{job_text(&job)}"}
+                span{style:"flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;",title:"{job.label}",
+                    if waits(&job, listening) { "Waits while you listen · " }
+                    "{job_text(&job)}"
+                }
                 if job.cancellable&&!job.cancelled{
                     button{"data-testid":"cancel-job-{job.id.0}",style:"padding:4px 8px;color:inherit;",onclick:{
                         let screen=screen.clone();

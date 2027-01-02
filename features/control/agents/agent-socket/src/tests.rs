@@ -515,9 +515,8 @@ struct Listened {
 }
 
 impl Host for Listened {
-    fn held(&self, name: &str, class: show_mode::Class) -> Option<Refusal> {
-        let lets = show_mode::Listening { since: 0 }.lets_an_agent(class);
-        (!lets).then(|| Refusal::Action(ActionError::SomebodyListens { name: name.to_owned() }))
+    fn held(&self, name: &str) -> Option<Refusal> {
+        Some(Refusal::Action(ActionError::SomebodyListens { name: name.to_owned() }))
     }
     fn run(&self, _: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
         self.ran.lock().unwrap().push(request.action.name().to_string());
@@ -536,7 +535,7 @@ impl Host for Listened {
 }
 
 #[test]
-fn while_somebody_listens_an_agent_reads_and_plays_and_its_edits_say_why_not() {
+fn while_somebody_listens_an_agent_reads_and_its_edits_say_why_not() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let host = Arc::new(Listened::default());
@@ -544,7 +543,6 @@ fn while_somebody_listens_an_agent_reads_and_plays_and_its_edits_say_why_not() {
     let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
     for allowed in [
         json!({ "action": "read.get_project" }),
-        json!({ "action": "transport.play" }),
         json!({ "action": "listen.measure_sections" }),
         json!({ "action": "show_mode.stop_listening" }),
         // Begun before, it may be ended.
@@ -565,4 +563,37 @@ fn while_somebody_listens_an_agent_reads_and_plays_and_its_edits_say_why_not() {
     assert!(frozen["error"].as_str().unwrap().contains("freeze_track"), "{frozen}");
     assert_eq!(host.ran.lock().unwrap().len(), before, "nothing held was run");
     client.look(Look::default()).unwrap();
+}
+
+/// Every action there is, asked for over the socket: none that changes
+/// anything gets to the app but the few named here, which change nothing
+/// anybody hears. One added later is held until it's named too.
+#[test]
+fn while_somebody_listens_no_action_that_changes_anything_gets_through() {
+    const MAY: &[&str] = &[
+        "show_mode.start_listening",
+        "show_mode.stop_listening",
+        "jobs.cancel_job",
+        "project_file.save_session",
+        "project_file.checkpoint_session",
+        "project_history.end_history_step",
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let host = Arc::new(Listened::default());
+    let _serving = serve(host.clone(), "Studio", dir.path(), None).unwrap();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    let mut changing = 0;
+    for entry in actions::CATALOG {
+        let name = entry.name.to_string();
+        if entry.effect == actions::Effect::Reads || MAY.contains(&name.as_str()) {
+            continue;
+        }
+        changing += 1;
+        let answer = client.ask(json!({ "run": { "action": name } })).unwrap();
+        let held = Refusal::Action(ActionError::SomebodyListens { name: name.clone() });
+        assert_eq!(answer["refused"], serde_json::to_value(held).unwrap(), "{name}");
+    }
+    assert!(changing > 900, "{changing} actions change something");
+    assert!(host.ran.lock().unwrap().is_empty());
 }

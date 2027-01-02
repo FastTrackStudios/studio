@@ -116,7 +116,35 @@ const LIGHT: &[&str] = &[
 /// Writes the open song to the disk.
 const SAVES: &[&str] = &["project_file.save_session", "project_file.checkpoint_session"];
 
+/// Reads whose answer is beside the point: they play something aloud.
+const HEARD: &[&str] = &["listen.album", "listen.audition"];
+
+/// What changes something and no sound: what an agent may do besides reading
+/// while somebody listens. Everything else is held, so an action nobody
+/// thought of is too.
+const UNHEARD: &[&str] = &[
+    "show_mode.start_listening",
+    "show_mode.stop_listening",
+    "jobs.cancel_job",
+    "project_file.save_session",
+    "project_file.checkpoint_session",
+    // A step begun before may be ended.
+    "project_history.end_history_step",
+];
+
 impl Entry {
+    /// Whether an agent may do it while somebody listens: it reads, or is
+    /// one of the few that change nothing heard. A read that renders waits
+    /// for its turn by itself.
+    pub fn leaves_the_sound(&self) -> bool {
+        let is = |names: &[&str]| {
+            names
+                .iter()
+                .any(|name| name.split_once('.') == Some((self.name.contract, self.name.action)))
+        };
+        is(UNHEARD) || self.effect == Effect::Reads && !is(HEARD)
+    }
+
     /// What it is to a show.
     pub fn class(&self) -> Class {
         let is = |names: &[&str]| {
@@ -161,7 +189,7 @@ mod tests {
 
     #[test]
     fn every_name_here_is_an_actions() {
-        for name in LIVE_ONES.iter().chain(LIGHT).chain(SAVES) {
+        for name in LIVE_ONES.iter().chain(LIGHT).chain(SAVES).chain(HEARD).chain(UNHEARD) {
             assert!(CATALOG.iter().any(|entry| entry.name.to_string() == **name), "{name}");
         }
         for contract in LIVE.iter().chain(BACKGROUND) {
@@ -200,6 +228,37 @@ mod tests {
             assert_eq!(class(name), Class::Background, "{name}");
         }
         assert_eq!(class("project_file.save_session"), Class::Save);
+    }
+
+    /// A show's faders work in a show, and aren't an agent's to move while
+    /// somebody listens.
+    #[test]
+    fn what_changes_the_song_or_what_plays_doesnt_leave_the_sound() {
+        let leaves = |name: &str| crate::resolve(CATALOG, name).unwrap().leaves_the_sound();
+        for name in [
+            "mixer.set_volume",
+            "mixer.set_solo",
+            "routing.set_send_level",
+            "mix_snapshot.recall_snapshot",
+            "macros.run_macro",
+            "hand.go",
+            "command.play",
+            "transport.stop",
+            "audio_output.choose_output",
+            "gain_staging.match_loudness",
+            "track.rename_track",
+            "listen.audition",
+        ] {
+            assert!(!leaves(name), "{name}");
+        }
+        for name in [
+            "read.get_project",
+            "listen.start_bounce",
+            "mix_check.check_mix",
+            "project_file.save_session",
+        ] {
+            assert!(leaves(name), "{name}");
+        }
     }
 
     #[test]

@@ -122,11 +122,13 @@ impl Engine {
         self.show_mode.pause(&now);
     }
 
-    /// Why an agent's action called `name`, of `class`, isn't done now:
-    /// somebody listens. None when it may be.
-    pub fn held_from_agents(&self, name: &str, class: Class) -> Option<actions::Refusal> {
-        let listening = self.show_mode.now().listening?;
-        (!listening.lets_an_agent(class)).then(|| actions::Refusal::Action(actions::ActionError::SomebodyListens { name: name.to_owned() }))
+    /// Why an agent's request called `name`, which may change the song or
+    /// what plays, isn't done now: somebody listens. None when nobody does.
+    pub fn held_from_agents(&self, name: &str) -> Option<actions::Refusal> {
+        self.show_mode.now().listening?;
+        Some(actions::Refusal::Action(actions::ActionError::SomebodyListens {
+            name: name.to_owned(),
+        }))
     }
 
     /// Everything that would stop the set open, or spoil it. While the show

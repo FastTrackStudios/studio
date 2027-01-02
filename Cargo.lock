@@ -464,7 +464,6 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
- "show-mode",
  "tempfile",
  "thiserror 2.0.21",
  "timeline",

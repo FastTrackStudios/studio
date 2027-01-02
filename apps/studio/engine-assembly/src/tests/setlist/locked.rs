@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use show_mode::{Class, Mode, ShowModeError, ShowModeNow, check::Severity};
+use show_mode::{Mode, ShowModeError, ShowModeNow, check::Severity};
 
 use super::{within::playing, *};
 
@@ -174,12 +174,12 @@ fn while_somebody_listens_a_measurement_waits_and_can_be_stopped() {
 fn while_somebody_listens_only_agents_edits_are_held() {
     let (engine, _root) = playing(None, false);
     set_ready(&engine);
-    assert_eq!(engine.held_from_agents("rename_track", Class::Edit), None);
+    assert_eq!(engine.held_from_agents("mixer.set_volume"), None);
     engine.listening_now(true);
-    let held = engine.held_from_agents("rename_track", Class::Edit).unwrap();
+    let held = engine.held_from_agents("mixer.set_volume").unwrap();
     assert!(held.to_string().contains("somebody is listening"), "{held}");
-    assert_eq!(engine.held_from_agents("play", Class::Live), None);
     by_name(&engine, json!({"action": "add_track", "track": {"id": 2, "name": "Mine"}})).unwrap();
+    by_name(&engine, json!({"action": "mixer.set_volume", "id": 2, "gain": 0.5})).unwrap();
     // A show begun and left leaves the listening as it was.
     engine.enter_show().unwrap();
     engine.leave_show().unwrap();
