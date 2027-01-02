@@ -420,6 +420,9 @@ pub struct Options {
     pub show_buttons: Option<Callback<()>>,
     /// The edited kits: what moved in them, and locked in place or not.
     pub kits: Option<Element>,
+    /// How the song's mastering section is played; none where no engine is:
+    /// its effects are there all the same.
+    pub mastering: Option<crate::Mastering>,
 }
 
 #[component]
@@ -445,6 +448,7 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
         ("Show", options.show),
         ("Show Buttons", options.show_buttons),
         ("Show master", master),
+        ("Mastering", None),
         ("View", None),
         ("Settings", options.settings),
         ("Save", options.save),
@@ -497,7 +501,7 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                 }
             }
             for (name, action) in commands.into_iter().filter(|(name, action)| !matches!(*name, "Keyboard" | "Show" | "Show Buttons") || action.is_some()) {
-                button { key: "{name}", "data-touch-option": name, "data-touch": match name { "View" => Some("mode"), "All sessions" => Some("sessions"), _ => None }, disabled: name == "Save" && action.is_none(),
+                button { key: "{name}", "data-touch-option": name, "data-touch": match name { "View" => Some("mode"), "Mastering" => Some("mastering"), "All sessions" => Some("sessions"), _ => None }, disabled: name == "Save" && action.is_none(),
                     onclick: move |_| {
                         if let Some(action) = action {
                             shows.set(None);
@@ -508,7 +512,11 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                             }
                             action.call(());
                         } else {
-                            shows.set(Some(if name == "View" { Showing::Menu } else { Showing::Line }));
+                            shows.set(Some(match name {
+                                "View" => Showing::Menu,
+                                "Mastering" => Showing::Mastering,
+                                _ => Showing::Line,
+                            }));
                         }
                     },
                     "{name}"

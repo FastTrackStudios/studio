@@ -158,6 +158,7 @@
 .st-sheet.types { top: 8px; bottom: auto; padding-bottom: 0; border-radius: 22px; }
 .st-sheet > .st-scroll { flex: 0 1 auto; }
 .st-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 var(--side); font-size: var(--s-big); font-weight: 600; letter-spacing: -.02em; }
+.st.alone > .st-sheet-head { padding-left: 20px; }
 .st .st-sheet-head button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--t2); }
 .st-name { display: flex; align-items: center; gap: 8px; margin: 4px 16px 16px; }
 .st-name input { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--glass); color: #fff; font: 400 var(--s-main) var(--font); letter-spacing: -.012em; }
@@ -368,7 +369,8 @@
 .st-page-tools { flex:1 1 0; min-width:0; height:44px; display:flex; align-items:center; }
 .st .st-page-tools button { min-width:40px; min-height:44px; display:flex; align-items:center; justify-content:center; }
 .st-page-tools [aria-pressed=false] { color:var(--t2); }
-.st-progress { display:var(--st-bars, block); flex:none; height:20px; padding:0 8px; }
+/* Its own marks are layered inside it, all under a sheet and its scrim (8, 9). */
+.st-progress { display:var(--st-bars, block); flex:none; position:relative; z-index:7; height:20px; padding:0 8px; }
 .st-progress [data-progress-song] { touch-action:none; }
 .st-progress [data-progress-song]::before { content:""; position:absolute; inset:-6px 0 0; touch-action:none; }
 .st .st-capsule .for { min-width:40px; }

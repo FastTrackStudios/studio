@@ -1,0 +1,20 @@
+[package]
+name = "mastering-section"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's mastering section: what's in it, the actions that play the song through it at the mix's loudness, and what they answer"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+effect-chains.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+signal.workspace = true

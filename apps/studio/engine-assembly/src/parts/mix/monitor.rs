@@ -215,6 +215,7 @@ fn passable(mix: &Mix, project: &ProjectState, track: TrackId) -> Result<(), Str
             let own = match edge.to {
                 Role::Meter(_) | Role::LiveTap(_) | Role::MasterMeter => continue,
                 Role::Phase(_) => return Err("Mix phases need the ordinary route".into()),
+                Role::Mastered => return Err("The mastering section needs the ordinary route".into()),
                 _ if edge.input != "in" => return Err("Coupled or wide routing".into()),
                 Role::Effect(id) if own => {
                     let node = mix.effects.get(&id);

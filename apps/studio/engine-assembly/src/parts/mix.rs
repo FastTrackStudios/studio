@@ -164,6 +164,8 @@ pub(crate) struct Mix {
     /// `reference_compare::heard`, the reference alone. The engine's, never
     /// a song's.
     pub(crate) compared: reference_compare::Compared,
+    /// Whether the song goes through its mastering section, and how.
+    pub(crate) mastering: super::mastering::Mastered,
     /// [`Mix::compared`], for whoever reads it without the mix's lock.
     pub(crate) compared_now: Arc<Mutex<reference_compare::Compared>>,
     /// Another app on this computer plays the song's sound: nothing of it is
@@ -934,7 +936,8 @@ fn track_of(project: &ProjectState, id: Effect) -> Option<TrackId> {
         effect_chains::Owner::Input(_)
         | effect_chains::Owner::Item(_)
         | effect_chains::Owner::Master
-        | effect_chains::Owner::Monitoring => None,
+        | effect_chains::Owner::Monitoring
+        | effect_chains::Owner::Mastering => None,
     }
 }
 
@@ -1200,7 +1203,7 @@ fn follows_playback(project: &ProjectState, owner: effect_chains::Owner, block: 
     use effect_chains::Owner;
     let playback = match owner {
         Owner::Track(track) => !project.mixer.strip(track).hears_input(false, false),
-        Owner::Master | Owner::Item(_) => true,
+        Owner::Master | Owner::Mastering | Owner::Item(_) => true,
         Owner::Monitoring | Owner::Input(_) => false,
     };
     let signal::BlockKind::Signal(name) = &block.kind else {
@@ -1538,6 +1541,9 @@ impl Mix {
             .in_scope(|| item_players.describe(project, &makes, self.rendering == effect_making::Rendering::Live));
         // The open live taps, by edges off the strips' nodes.
         project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
+        if let Some(how) = self.mastering.placed() {
+            project_graph::place_mastering(&mut next, project, &makes, how);
+        }
         // Leading a clock is the computer's setting, not the project's.
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
             next.connect_ordered(Role::Transport, "timeline", Role::ClockOut, "timeline");
@@ -2349,7 +2355,7 @@ impl Mix {
                         tracks.insert(found.track);
                     }
                 }
-                effect_chains::Owner::Master | effect_chains::Owner::Monitoring => master = true,
+                effect_chains::Owner::Master | effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering => master = true,
             }
         }
         (tracks, master)
@@ -2985,6 +2991,7 @@ impl Mix {
                     self.sends.remove(&send);
                 }
                 Role::Meter(track) => self.meters.remove(track),
+                Role::Mastered => self.mastering.taken_out(),
                 Role::Transport
                 | Role::Metronome
                 | Role::Master
@@ -3032,6 +3039,11 @@ impl Mix {
             Role::Phase(run) => {
                 let (controller, processor) = effect_slot::phase::PhaseMix::new(self.rate);
                 self.phases.insert(run, controller);
+                self.graph.add(processor)
+            }
+            Role::Mastered => {
+                let (controller, processor) = effect_slot::mastering::MasteringMatch::new(self.rate);
+                self.mastering.put_in(controller);
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
@@ -3557,6 +3569,7 @@ fn loaded_as(
             .map_or_else(|| "an item".to_owned(), |item| format!("an item on {}", track(item.track))),
         effect_chains::Owner::Master => "the master".to_owned(),
         effect_chains::Owner::Monitoring => "the monitoring".to_owned(),
+        effect_chains::Owner::Mastering => "the mastering section".to_owned(),
     };
     (stage, format!("{name} on {on}"))
 }

@@ -6,7 +6,7 @@
 //!
 //! What's heard of a project while the reference is heard is a pure rule,
 //! [`heard`]: the reference alone (soloed, unmuted), past the master's
-//! effects and envelopes, at the level that matches it. No track is added
+//! effects, its mastering section and its envelopes, at the level that matches it. No track is added
 //! or taken away, so the engine's graph stays as it is and the change is a
 //! fader's glide. Never a step in the song's history, and never saved: only which
 //! track it is belongs to the song.
@@ -276,5 +276,6 @@ pub fn heard(project: &ProjectState, compared: &Compared) -> Option<ProjectState
     run(MixerAction::SetWidth { id: master, width: 1.0 }.into());
     run(MixerAction::SetVolume { id: master, gain }.into());
     run(bypassed(Owner::Master));
+    run(bypassed(Owner::Mastering));
     Some(heard)
 }

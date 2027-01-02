@@ -171,7 +171,7 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
     let chain_gone = |chain: Chain| match chain {
         Chain::Track(track) | Chain::Input(track) => track_gone(track),
         Chain::Item(item) => item_gone(item) || current.items.get(item).is_some_and(|item| track_gone(item.track)),
-        Chain::Master | Chain::Monitoring => false,
+        Chain::Master | Chain::Monitoring | Chain::Mastering => false,
     };
     let target_gone = |address: &parameters::Address| match &Target::from_address(address).unwrap_or(Target::MasterVolume) {
         Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {

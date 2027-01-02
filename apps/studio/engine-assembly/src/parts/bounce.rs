@@ -327,9 +327,13 @@ fn to_load(
     request: &BounceRequest,
 ) -> render_engine::bounce::Load {
     let named = request.stems.then(|| request.buses.clone());
+    let is_mastered = request.mastering;
     Box::new(move || {
         let mut song = read()?;
         song.master_for_album(&setlist::AlbumTrack::default())?;
+        if is_mastered {
+            song = song.mastered()?;
+        }
         let state = &song.state;
         let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
         let buses = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();

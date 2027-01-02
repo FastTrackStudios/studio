@@ -96,6 +96,36 @@ returns. Leave out the children of a bus you already picked. Line up the
 files at unity. Master processing belongs on the sum. A subset of buses
 only gives you that part of the mix.
 
+## The mastering section
+
+A song's **mastering section** is a chain of its own after the master's
+fader: a limiter, an EQ, whatever the finished file gets and the mix doesn't.
+It's saved with the song and is in nothing you hear or export until you say
+so. Open it with **Mastering…** beside the master's loudness, or **More →
+Mastering** on a phone.
+
+- **Hear it**: **Mix | Master** beside the loudness, the switch on the
+  phone's sheet, or `mastering.hear_mastering` / `mastering.swap_mastering`. It's played
+  at the mix's loudness, turned down by as much as it is louder, so switching
+  it on is never louder than the mix. A section that makes the song quieter is
+  heard quieter. The dB it's turned down by is shown, and answered as
+  `louder_db`. Every song opens as its mix. None of this is an edit.
+- **Export it**: **Master: With mastering** in the Render window,
+  `session bounce --mastering`, or `"mastering": true` in `listen.start_bounce`
+  and `listen.render_mix`. It's at its own level then, not matched. The report
+  says so (`mastering` of each song; `request.mastering` of a render). Without
+  it, the file is the mix only, as before.
+- Stems are always the mix's: with `"mastering": true` only the mix goes
+  through it. Asked for stems alone, or for a song with nothing in its section,
+  it's refused.
+- Its effects are edited as any chain's, with the owner `"mastering"`:
+  `effects.add_block` with `{"owner": "mastering", "layer": "Main", …}`.
+- In a browser it's heard the same way once the page plays the song itself
+  (Synced, Follow or Full; in Control it says so). A browser has no export of its own.
+  A song played on another computer is switched there.
+- A Session from before this reads the song and leaves the section alone in a
+  session folder; a `.session` text that has one it can't read.
+
 ## Bouncing a mix with its stems, or the whole set
 
 In the setup, **Songs** picks this song or every song of the set being

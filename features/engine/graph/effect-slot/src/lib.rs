@@ -1521,6 +1521,7 @@ impl Processor for Unavailable {
     }
 }
 
+pub mod mastering;
 mod modulation;
 mod parts;
 pub mod phase;

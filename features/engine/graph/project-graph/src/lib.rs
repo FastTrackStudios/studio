@@ -135,6 +135,8 @@ impl PhaseRun {
         let holder = match owner {
             Chain::Track(id) => Holder::Track(id.0),
             Chain::Master => Holder::Master,
+            // Nothing plays its envelopes: on and by how much is what it's set to.
+            Chain::Mastering => return Some((on, db, Default::default())),
             Chain::Input(_) | Chain::Item(_) | Chain::Monitoring => return None,
         };
         let lanes = if chain.bypass {
@@ -201,6 +203,9 @@ pub enum Role {
     Effect(Effect),
     /// Mix one run of a phase against its aligned input, after this slot.
     Phase(PhaseRun),
+    /// Where the mastering section comes back to the mix while it's played
+    /// ([`place_mastering`]): `in` the mastered mix, `dry` the mix.
+    Mastered,
     /// A track's MIDI as it leaves the track: what its players make,
     /// merged. What a MIDI output (or a test) reads.
     MidiOutlet(TrackId),
@@ -536,6 +541,84 @@ pub fn place_taps(
         };
         for (from, output) in heard {
             description.connect_ordered(from, output, node, "in");
+        }
+    }
+}
+
+/// How a graph goes through the song's mastering section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mastering {
+    /// At its own level: an export with mastering.
+    Printed,
+    /// Beside the mix, the one or the other heard at one loudness, through
+    /// a [`Role::Mastered`]: playback.
+    Compared,
+}
+
+/// Put `project`'s mastering section into `description` (as described for it
+/// on an engine that `makes` these): after the master's fader, before
+/// everything the mix goes out by. The master's meter stays on the mix. With
+/// nothing in the section, or the mix going nowhere (the strips soloed heard
+/// alone), nothing is changed.
+pub fn place_mastering(description: &mut Description<Role>, project: &ProjectState, makes: &Makes<'_>, how: Mastering) {
+    let effects = in_graph(project, makes, Chain::Mastering);
+    let outputs: Vec<graph::Connection<Role>> = description
+        .connections()
+        .iter()
+        .filter(|c| c.from == Role::Master && matches!(c.to, Role::Outlet | Role::Hardware { .. }))
+        .cloned()
+        .collect();
+    let Some(head) = effects.iter().find(|placed| placed.takes.audio()).filter(|_| !outputs.is_empty()) else {
+        return;
+    };
+    // The chain's last goes into the match; printed, what would go there
+    // goes out instead.
+    let mut dry = Vec::new();
+    let mut section = Description::new();
+    chain(&mut section, &effects, Role::Mastered, 0, &mut dry);
+    for input in dry {
+        // The phase that starts the section has the mix for its dry sound.
+        let before: Vec<(Role, &'static str)> = section
+            .connections()
+            .iter()
+            .filter(|c| c.to == input.first && c.input == "in" && !input.instruments.contains(&c.from))
+            .map(|c| (c.from, c.output))
+            .collect();
+        if input.first == Role::Effect(head.id) {
+            section.connect_ordered(Role::Master, "out", input.end, "dry");
+        }
+        for (from, output) in before {
+            section.connect_ordered(from, output, input.end, "dry");
+        }
+    }
+    *description = description.with(&graph::Changes {
+        disconnect: outputs.clone(),
+        connect: Vec::new(),
+        add: Vec::new(),
+        remove: Vec::new(),
+    });
+    for node in section.nodes().iter().filter(|node| **node != Role::Mastered) {
+        description.node_ordered(*node);
+    }
+    description.connect_ordered(Role::Master, "out", Role::Effect(head.id), "in");
+    let mut ends = Vec::new();
+    for c in section.connections() {
+        if c.to == Role::Mastered {
+            ends.push((c.from, c.output));
+        } else {
+            description.connect_ordered(c.from, c.output, c.to, c.input);
+        }
+    }
+    if how == Mastering::Compared {
+        for (from, output) in ends.drain(..) {
+            description.connect_ordered(from, output, Role::Mastered, "in");
+        }
+        description.connect_ordered(Role::Master, "out", Role::Mastered, "dry");
+        ends.push((Role::Mastered, "out"));
+    }
+    for out in outputs {
+        for (from, output) in &ends {
+            description.connect_ordered(*from, output, out.to, out.input);
         }
     }
 }

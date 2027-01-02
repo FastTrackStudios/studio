@@ -58,6 +58,7 @@ pub(crate) fn place(project: &ProjectState, owner: Owner) -> String {
             .map(|name| format!("{name}, item")),
         Owner::Master => Some("Master".to_owned()),
         Owner::Monitoring => Some("Monitoring".to_owned()),
+        Owner::Mastering => Some("Mastering".to_owned()),
     };
     named.unwrap_or_else(|| effect_chains::owner_name(owner))
 }

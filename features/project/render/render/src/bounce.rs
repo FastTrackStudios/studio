@@ -107,6 +107,11 @@ pub struct BounceRequest {
     /// song, or beside the songs' folders for several.
     #[serde(default)]
     pub folder: Option<String>,
+    /// The mix with each song's mastering section after its master (`true`),
+    /// or the mix only. Stems never have it. A song with nothing in its
+    /// section isn't made when it's asked for.
+    #[serde(default)]
+    pub mastering: bool,
     /// Edits tried on a private copy of each song, which is what's
     /// exported: the same list as `listen.compare`'s (mixer and routing
     /// edits; adding, removing, moving, bypassing or setting our own
@@ -131,6 +136,7 @@ impl Default for BounceRequest {
             tail_ms: tail(),
             tail_until_db: quiet(),
             folder: None,
+            mastering: false,
             change: Vec::new(),
             versions: Vec::new(),
         }
@@ -163,6 +169,9 @@ impl BounceRequest {
             && !(-144.0..=0.0).contains(&db)
         {
             return Err(RenderError::TailLevel { db });
+        }
+        if self.mastering && !self.mix {
+            return Err(RenderError::NothingToMaster);
         }
         if self.versions.len() > MOST_VERSIONS {
             return Err(RenderError::TooManyVersions {
@@ -390,6 +399,10 @@ pub struct BouncedSong {
     /// Which version of it, when several were asked for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
+    /// The mix file has the song's mastering section (`true`), or is the
+    /// mix only.
+    #[serde(default)]
+    pub mastering: bool,
     /// The edits tried on the copy that was exported, which the song hasn't
     /// got: give them to a batch to make them the song's, as one undo step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

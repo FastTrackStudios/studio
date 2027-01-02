@@ -119,7 +119,7 @@ pub fn digest(project: &ProjectState) -> Digest {
         let part = match owned.owner {
             Chain::Track(track) | Chain::Input(track) => of(Some(track)),
             Chain::Item(item) => of_item(item),
-            Chain::Master | Chain::Monitoring => Part::Song,
+            Chain::Master | Chain::Monitoring | Chain::Mastering => Part::Song,
         };
         parts.add(part, "effects", owned);
     }

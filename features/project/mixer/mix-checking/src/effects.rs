@@ -76,7 +76,7 @@ fn bypassed(project: &ProjectState, owned: &OwnedChain) -> Option<Finding> {
         .map(|(block, _)| block)
         .collect();
     // A whole chain on the master put by: a mastering chain while mixing.
-    if owned.owner == Owner::Master && off.len() == blocks(owned).count() {
+    if matches!(owned.owner, Owner::Master | Owner::Mastering) && off.len() == blocks(owned).count() {
         return None;
     }
     (!off.is_empty()).then(|| {

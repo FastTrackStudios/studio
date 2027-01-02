@@ -100,6 +100,7 @@ fn place(state: &ProjectState, owner: Chain) -> String {
             .unwrap_or_else(|| format!("Item {}", id.0)),
         Chain::Master => "Master".into(),
         Chain::Monitoring => "Monitor".into(),
+        Chain::Mastering => "Mastering".into(),
     }
 }
 
@@ -134,7 +135,8 @@ impl Heard {
                 .items
                 .get(id)
                 .is_some_and(|item| !item.muted && self.tracks.contains(&item.track)),
-            Chain::Master => self.master,
+            // Made in a copy only for an export that has it.
+            Chain::Master | Chain::Mastering => self.master,
             // What's recorded through, and what only the room hears.
             Chain::Input(_) | Chain::Monitoring => false,
         }

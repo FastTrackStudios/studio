@@ -379,7 +379,7 @@ fn covers(scope: Option<&BTreeSet<TrackId>>, tracks: &Tracks, chain: Chain) -> b
     match chain {
         Chain::Track(track) | Chain::Input(track) => tracks.get(track).is_some() && scope.is_none_or(|scope| scope.contains(&track)),
         Chain::Master => scope.is_none(),
-        Chain::Item(_) | Chain::Monitoring => false,
+        Chain::Item(_) | Chain::Monitoring | Chain::Mastering => false,
     }
 }
 

@@ -30,6 +30,10 @@ pub type Keep = Rc<dyn Fn(&ProjectState, &ProjectState)>;
 /// Each strip's meter now.
 pub type Levels = Rc<dyn Fn() -> Vec<(mixer::StripId, mixer::Levels)>>;
 
+/// The song through its mastering section or not (`Some`, said by a press),
+/// whether it is now, and how much louder that makes it, dB.
+pub type Mastering = Rc<dyn Fn(Option<bool>) -> (bool, Option<f64>)>;
+
 /// What plays the set, and where edits go too: compared by reference (a prop).
 #[derive(Clone)]
 pub struct Played {
@@ -38,6 +42,8 @@ pub struct Played {
     pub keep: Option<Keep>,
     /// The meters of what plays, where something sounds here.
     pub levels: Option<Levels>,
+    /// The song's mastering section heard, where something sounds here.
+    pub mastering: Option<Mastering>,
 }
 
 impl PartialEq for Played {
@@ -46,6 +52,7 @@ impl PartialEq for Played {
             && self.forward.as_ref().map(Rc::as_ptr) == other.forward.as_ref().map(Rc::as_ptr)
             && self.keep.as_ref().map(Rc::as_ptr) == other.keep.as_ref().map(Rc::as_ptr)
             && self.levels.as_ref().map(Rc::as_ptr) == other.levels.as_ref().map(Rc::as_ptr)
+            && self.mastering.as_ref().map(Rc::as_ptr) == other.mastering.as_ref().map(Rc::as_ptr)
     }
 }
 
@@ -70,8 +77,8 @@ mod views {
     use transport::TransportAction;
     use view_shell::{Host, Shell, SourceRef, View};
 
-    use super::{Forward, Keep, Played};
-    use crate::session_touched::{BESIDE_PX, Benched, EffectBeside, Opened};
+    use super::{Forward, Keep, Mastering, Played};
+    use crate::session_touched::{BESIDE_PX, Benched, EffectBeside, MasteringBeside, Opened};
     use crate::song_rig_page::{SongRig, is_rig};
 
     /// The meters are read this often, ms.
@@ -313,7 +320,7 @@ mod views {
             }
             let strip = match of.borrow().project().effects.block(block.0) {
                 Some((Owner::Track(track), ..)) => StripId::Track(track),
-                Some((Owner::Master, ..)) => StripId::MASTER,
+                Some((Owner::Master | Owner::Mastering, ..)) => StripId::MASTER,
                 _ => return,
             };
             let nth = opened.peek().map_or(0, |last| last.nth + 1);
@@ -337,8 +344,24 @@ mod views {
         use_context_provider(|| host.clone());
         let bench = host.bench.clone();
         let levels = played.levels.clone();
+        // The song with its mastering section or without, and the section itself.
+        let mut section = use_signal(|| false);
+        let mut mastered = use_signal(|| (false, None::<f64>));
+        let mastering = played.mastering.clone();
+        let hear = use_callback({
+            let mastering = mastering.clone();
+            move |on: bool| {
+                if let Some(mastering) = &mastering {
+                    mastered.set(mastering(Some(on)));
+                }
+            }
+        });
+        let can_hear = mastering.is_some();
+        // The page opens where nothing sounds, and is given an engine later.
+        let hears = use_hook(|| Rc::new(RefCell::new(None::<Mastering>)));
+        hears.replace(mastering);
         use_future(move || {
-            let (host, levels) = (host.clone(), levels.clone());
+            let (host, levels, hears) = (host.clone(), levels.clone(), hears.clone());
             async move {
                 let Some(levels) = levels else { return };
                 loop {
@@ -350,6 +373,10 @@ mod views {
                     let now = levels();
                     if *shown.peek() != now {
                         shown.set(now);
+                    }
+                    let now = hears.borrow().as_ref().map(|mastering| mastering(None)).unwrap_or_default();
+                    if *mastered.peek() != now {
+                        mastered.set(now);
                     }
                 }
             }
@@ -374,9 +401,29 @@ mod views {
                 on_close: shut,
             })
         });
-        let room = if beside.is_some() { BESIDE_PX } else { 0 };
+        let hearing = can_hear.then(|| session_touch::Mastering {
+            on: mastered().0,
+            louder_db: mastered().1,
+            hear,
+        });
+        let on_mixer = matches!(view, View::Mixer | View::Session);
+        // An effect of it opened takes its place, and gives it back.
+        let listed = bench.borrow().clone().filter(|_| on_mixer && section() && beside.is_none());
+        let room = if beside.is_some() || listed.is_some() { BESIDE_PX } else { 0 };
+        let foot = if on_mixer { 96 + 36 } else { 96 };
         rsx! {
-            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 {room}px 96px 0; overflow:hidden;", Shell {} }
+            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 {room}px {foot}px 0; overflow:hidden;", Shell {} }
+            if on_mixer {
+                div { style: "position:absolute; left:0; right:{room}px; bottom:96px; height:36px; box-sizing:border-box; padding:0 12px; display:flex; align-items:center; justify-content:flex-end;",
+                    button { "data-mastering": "open", aria_pressed: "{section}", style: "height:28px; padding:0 12px; border:1px solid var(--rule-soft, #3a3a40); border-radius:6px; background:transparent; color:inherit; font-size:13px; cursor:pointer;",
+                        onclick: move |_| section.toggle(),
+                        if mastered().0 { "Mastering · on" } else { "Mastering" }
+                    }
+                }
+            }
+            if let Some(bench) = listed {
+                MasteringBeside { bench: Benched(bench), mastering: hearing, on_open: open, on_close: move |()| section.set(false) }
+            }
             for (opened, bench) in beside {
                 EffectBeside { key: "{opened.nth}", opened, bench: Benched(bench), there: there.clone(), on_rig: open, on_close: close }
             }
@@ -414,6 +461,7 @@ mod views {
                     forward: Some(forward),
                     keep: Some(keep),
                     levels: None,
+                    mastering: None,
                 },
             );
             source
@@ -457,6 +505,7 @@ mod views {
                     tracks.borrow_mut().push((was.tracks.len(), now.tracks.len()))
                 })),
                 levels: None,
+                mastering: None,
             };
             rsx! {
                 div { style: "position:relative; width:1440px; height:900px;",
@@ -542,6 +591,7 @@ mod views {
                     forward: None,
                     keep: None,
                     levels: None,
+                    mastering: None,
                 },
             );
             let mut does = |action| source.execute(Edit::Transport(action), 0.0).unwrap();

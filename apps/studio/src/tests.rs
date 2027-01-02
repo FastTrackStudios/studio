@@ -42,6 +42,7 @@ mod lights;
 mod lights_link;
 mod long;
 mod macros;
+mod mastering;
 mod midi_editor;
 mod midi_point;
 mod midi_together;

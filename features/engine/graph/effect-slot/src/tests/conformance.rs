@@ -23,3 +23,7 @@ mod unavailable_notes {
 mod front_capsule {
     processor_conformance::suite!(|| crate::FrontCapsule);
 }
+
+mod mastering {
+    processor_conformance::suite!(|| crate::mastering::MasteringMatch::new(time::SampleRate::constant(48_000)).1);
+}

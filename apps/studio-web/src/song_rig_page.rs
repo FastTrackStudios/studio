@@ -214,6 +214,7 @@ mod tests {
                 Rc::new(move |_: &ProjectState, now: &ProjectState| *kept.borrow_mut() = Some(now.clone()))
             })),
             levels: None,
+            mastering: None,
         };
         let song = SongOf {
             setlist: "s".into(),

@@ -433,6 +433,7 @@ impl crate::Engine {
             | Action::MixCheck(mix_check::MixCheckQuery::CheckMix { listen: Some(_), .. })
             | Action::CompAnalysis(_)
             | Action::Reference(_)
+            | Action::Mastering(_)
             | Action::Perform(_) => refused(),
             _ => None,
         }

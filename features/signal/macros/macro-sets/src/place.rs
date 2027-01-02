@@ -43,7 +43,7 @@ impl<'a> Place<'a> {
                 (names(project, track), project.mixer.strip(track), inside(project, track))
             }
             Owner::Master => (Vec::new(), project.mixer.master, Vec::new()),
-            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring => return None,
+            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring | Owner::Mastering => return None,
         };
         Some(Self {
             owner,

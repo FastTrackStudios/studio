@@ -612,6 +612,7 @@ pub fn preset_owner(owner: Owner) -> signal::Owner {
         Owner::Item(item) => signal::Owner::Item(item.0),
         Owner::Master => signal::Owner::Master,
         Owner::Monitoring => signal::Owner::Monitoring,
+        Owner::Mastering => signal::Owner::Mastering,
     }
 }
 

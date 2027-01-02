@@ -100,6 +100,9 @@ pub enum Command {
     /// These pitches heard for a moment on the tracks a keyboard plays,
     /// while the song doesn't play.
     Strike(Vec<u8>),
+    /// Play the song through its mastering section, turned down to the
+    /// mix's loudness, or the mix alone.
+    Mastering(bool),
 }
 
 /// Why a command was refused.
@@ -145,6 +148,9 @@ pub struct Report {
     /// step, seconds (negative: ahead), and the round trip to the show's
     /// clock, ms.
     pub following: Option<follow::Following>,
+    /// How much louder the song is through its mastering section, dB, which
+    /// it's turned down by while that's heard.
+    pub mastering_louder_db: Option<f64>,
 }
 
 /// The engine. See the crate's notes.
@@ -164,6 +170,10 @@ pub struct WebEngine {
     pre_faders: BTreeMap<TrackId, Fader>,
     trims: BTreeMap<TrackId, Fader>,
     phases: BTreeMap<project_graph::PhaseRun, effect_slot::phase::Controller>,
+    /// Whether the mastering section is heard: none until it's first asked
+    /// for with a song, when it's put in the graph beside the mix.
+    mastering: Option<bool>,
+    mastered: Option<effect_slot::mastering::Controller>,
     sends: BTreeMap<SendId, Fader>,
     meters: BTreeMap<TrackId, StripMeterController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
@@ -285,6 +295,8 @@ impl WebEngine {
             pre_faders: BTreeMap::new(),
             trims: BTreeMap::new(),
             phases: BTreeMap::new(),
+            mastering: None,
+            mastered: None,
             sends: BTreeMap::new(),
             meters: BTreeMap::new(),
             players: BTreeMap::new(),
@@ -324,7 +336,8 @@ impl WebEngine {
                     .project
                     .apply(&action)
                     .map_err(|why| Refused::Project { why: why.to_string() })?;
-                self.load(next)
+                // The song goes on as it's heard, mastered or not.
+                self.take(next)
             }
             Command::Transport(action) => {
                 // A locate while playing: what the players read first there,
@@ -356,6 +369,19 @@ impl WebEngine {
             Command::CountIn(span) => {
                 let span = span.map(|(from, to)| (time::Seconds(from), time::Seconds(to)));
                 self.metronome.only_between(span);
+                Ok(())
+            }
+            Command::Mastering(on) => {
+                // Put in once; then only the one or the other is heard.
+                if on || self.mastering.is_some() {
+                    let is_new = self.mastering.replace(on).is_none();
+                    if let Some(mastered) = &self.mastered {
+                        mastered.hear(on);
+                    }
+                    if is_new {
+                        self.follow().map_err(|why| Refused::Graph { why: why.to_string() })?;
+                    }
+                }
                 Ok(())
             }
             Command::KeepPitch(on) => {
@@ -443,6 +469,18 @@ impl WebEngine {
     ///
     /// The graph refused what the project describes.
     pub fn load(&mut self, project: ProjectState) -> Result<(), Refused> {
+        // Another song starts as its mix.
+        if self.mastering.is_some() {
+            self.mastering = Some(false);
+            if let Some(mastered) = &self.mastered {
+                mastered.hear(false);
+            }
+        }
+        self.take(project)
+    }
+
+    /// `project` played from now on.
+    fn take(&mut self, project: ProjectState) -> Result<(), Refused> {
         self.project = project;
         self.follow().map_err(|why| Refused::Graph { why: why.to_string() })?;
         self.decode_unless_playing();
@@ -484,7 +522,11 @@ impl WebEngine {
             midi_out: &|_| false,
             live_in: &|_| false,
         };
-        let next = made_here(&project_graph::describe(&self.project, &makes), &self.project);
+        let mut described = project_graph::describe(&self.project, &makes);
+        if self.mastering.is_some() {
+            project_graph::place_mastering(&mut described, &self.project, &makes, project_graph::Mastering::Compared);
+        }
+        let next = made_here(&described, &self.project);
         let changes = self.applied.diff(&next);
         if !changes.is_empty() {
             self.change(&changes)?;
@@ -592,6 +634,7 @@ impl WebEngine {
                 Role::Fader(track) => drop(self.faders.remove(&track)),
                 Role::PreFx(track) => drop(self.pre_faders.remove(&track)),
                 Role::Phase(run) => drop(self.phases.remove(&run)),
+                Role::Mastered => self.mastered = None,
                 Role::Trim(track) => drop(self.trims.remove(&track)),
                 Role::Send(send) => drop(self.sends.remove(&send)),
                 Role::Meter(track) => drop(self.meters.remove(&track)),
@@ -650,6 +693,12 @@ impl WebEngine {
             Role::Phase(run) => {
                 let (control, processor) = effect_slot::phase::PhaseMix::new(rate);
                 self.phases.insert(run, control);
+                self.graph.add(processor)
+            }
+            Role::Mastered => {
+                let (controller, processor) = effect_slot::mastering::MasteringMatch::new(rate);
+                controller.hear(self.mastering == Some(true));
+                self.mastered = Some(controller);
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
@@ -753,6 +802,11 @@ impl WebEngine {
             master: self.master_meter.levels(),
             tracks: self.meters.iter().map(|(track, meter)| (track.0, meter.levels())).collect(),
             following: self.follow.report(),
+            mastering_louder_db: self
+                .mastered
+                .as_ref()
+                .filter(|_| self.mastering == Some(true))
+                .and_then(|mastered| mastered.louder_db()),
         }
     }
 }
@@ -780,6 +834,7 @@ fn made_here(described: &Description<Role>, project: &ProjectState) -> Descripti
                 | Role::Fader(_)
                 | Role::PreFx(_)
                 | Role::Phase(_)
+                | Role::Mastered
                 | Role::Trim(_)
                 | Role::Effect(_)
                 | Role::Meter(_)

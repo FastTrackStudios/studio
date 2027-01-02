@@ -267,7 +267,7 @@ live-tracks (3)
   starts (`offset`, content seconds), its kind's values, its rating (`1`–`5`
   or `down`) and its marks. Takes are kept in the order written.
 - **What a thing is on** is a tag: `@track(1)`, `@input(1)`, `@item(10)`,
-  `@master`, `@monitoring` for an effect's chain; `@volume(1)`,
+  `@master`, `@mastering`, `@monitoring` for an effect's chain; `@volume(1)`,
   `@send-pan(2)`, `@item-pitch(10)`, `@parameter(slot index)`,
   `@other(track "name")`, `@master-volume` … for an envelope's target.
   An envelope's target is a parameter's address (`parameters::Address`);

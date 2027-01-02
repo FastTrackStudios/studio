@@ -38,6 +38,7 @@ fn owned(owner: Owner, was: Option<&Chain>, now: Option<&Chain>, song: &ProjectS
         },
         Owner::Master => (On::Named("Master"), ""),
         Owner::Monitoring => (On::Named("Monitoring"), ""),
+        Owner::Mastering => (On::Named("Mastering"), ""),
     };
     let tracks = match on {
         On::Track(track) => song.tracks.names(track),

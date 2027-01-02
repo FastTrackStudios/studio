@@ -24,7 +24,7 @@ fn strip_of(owner: Owner) -> Option<StripId> {
     match owner {
         Owner::Track(track) | Owner::Input(track) => Some(track.into()),
         Owner::Master => Some(StripId::MASTER),
-        Owner::Item(_) | Owner::Monitoring => None,
+        Owner::Item(_) | Owner::Monitoring | Owner::Mastering => None,
     }
 }
 
@@ -37,7 +37,7 @@ impl ProjectState {
         let holder = match owner {
             Owner::Track(track) => Holder::Track(track.0),
             Owner::Master => Holder::Master,
-            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring => return,
+            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring | Owner::Mastering => return,
         };
         let on = |address: &Address| {
             let number = names::macro_number(&address.parameter).filter(|_| address.holder == holder)?;
@@ -75,7 +75,7 @@ impl ProjectState {
             None => strip_of(owner)?,
             Some(signal::Owner::Track(track)) => TrackId(track).into(),
             Some(signal::Owner::Master) => StripId::MASTER,
-            Some(signal::Owner::Input(_) | signal::Owner::Item(_) | signal::Owner::Monitoring) => return None,
+            Some(signal::Owner::Input(_) | signal::Owner::Item(_) | signal::Owner::Monitoring | signal::Owner::Mastering) => return None,
         };
         let strip = match id {
             StripId::Track(track) => self.tracks.get(track).map(|_| self.mixer.strip(track))?,

@@ -58,7 +58,7 @@ pub struct Need {
     pub name: String,
     /// As the song has it: a path, or a plug-in's id.
     pub written: String,
-    /// The tracks that use it, each once; `Master` and `Monitoring` too.
+    /// The tracks that use it, each once; `Master`, `Monitoring` and `Mastering` too.
     pub wanted_by: Vec<String>,
     /// The effect blocks that use it, by id; none for a recording.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -123,12 +123,13 @@ pub fn needs_of(song: &ProjectState) -> Vec<Need> {
         .iter()
         .flat_map(|track| [Owner::Track(track.id), Owner::Input(track.id)]);
     let items = song.items.all().iter().map(|item| Owner::Item(item.id));
-    for owner in tracks.chain(items).chain([Owner::Master, Owner::Monitoring]) {
+    for owner in tracks.chain(items).chain([Owner::Master, Owner::Monitoring, Owner::Mastering]) {
         let by = || match owner {
             Owner::Track(id) | Owner::Input(id) => track(id),
             Owner::Item(id) => song.items.get(id).map(|item| track(item.track)).unwrap_or_default(),
             Owner::Master => "Master".to_string(),
             Owner::Monitoring => "Monitoring".to_string(),
+            Owner::Mastering => "Mastering".to_string(),
         };
         let blocks = song
             .effects

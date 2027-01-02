@@ -941,6 +941,26 @@ pub fn Studio(ready: Ready) -> Element {
             None => players.engine().map(|engine| engine.levels()).unwrap_or_default(),
         })
     });
+    // The song's mastering section heard here: another computer's song is
+    // heard there, by its own switch.
+    #[cfg(feature = "session-pages")]
+    let mastering: crate::session_view::Mastering = use_hook(|| {
+        let players = players.clone();
+        Rc::new(move |said: Option<bool>| {
+            let here = at.peek();
+            let (Some(engine), Some(id)) = (players.engine(), library::setlist_of(&here.stack)) else {
+                return (false, None);
+            };
+            let song = SongOf {
+                setlist: id.0,
+                song: here.song,
+            };
+            if let Some(on) = said {
+                engine.hear_mastering(&song, on);
+            }
+            engine.mastering(&song)
+        })
+    });
     let on_does = {
         let (mut go, act, listen) = (go.clone(), act.clone(), listen.clone());
         move |does: Does| {
@@ -1072,6 +1092,7 @@ pub fn Studio(ready: Ready) -> Element {
                     forward: forward.clone(),
                     keep,
                     levels: Some(levels.clone()),
+                    mastering: (there.is_none() && players.engine().is_some()).then(|| mastering.clone()),
                 };
                 let set_mode = {
                     let players = players.clone();

@@ -40,6 +40,8 @@ pub enum Owner {
     Master,
     /// The monitoring chain.
     Monitoring,
+    /// The mastering section, after the master's fader.
+    Mastering,
 }
 
 /// A preset's id: unique across every level. Chosen by whoever saves it

@@ -217,6 +217,43 @@ fn tracks_alone_are_asked_for_with_each_file_named_by_its_track() {
 }
 
 #[test]
+fn with_mastering_or_mix_only_is_asked_where_the_song_has_a_section() {
+    // No section: nothing is asked, and one kept from before counts for nothing.
+    let without = Setup {
+        mastering: true,
+        ..Setup::default()
+    };
+    assert!(!without.asks_mastering());
+    assert!(!without.request(&[]).mastering);
+    let with = Setup {
+        has_mastering: true,
+        ..without
+    };
+    assert!(with.asks_mastering());
+    assert!(with.request(&[]).mastering);
+    assert!(
+        !Setup {
+            mastering: false,
+            ..with.clone()
+        }
+        .request(&[])
+        .mastering
+    );
+    // Stems aren't the mix; the mix beside its buses is.
+    let stems = Setup {
+        heard: Heard::Stems,
+        ..with.clone()
+    };
+    assert!(!stems.asks_mastering());
+    assert!(!stems.request(&[TrackId(1)]).mastering);
+    let buses = Setup {
+        heard: Heard::MixAndBuses,
+        ..with
+    };
+    assert!(buses.bounce().unwrap().mastering);
+}
+
+#[test]
 fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
     assert_eq!(Setup::default().bounce(), None);
     let buses = Setup {

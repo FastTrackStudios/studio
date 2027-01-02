@@ -46,6 +46,7 @@ mod lighting_busk_playback;
 mod lighting_no_allocation;
 mod live_taps;
 mod loading;
+mod mastering;
 mod media_pin;
 mod midi;
 mod midi_in;

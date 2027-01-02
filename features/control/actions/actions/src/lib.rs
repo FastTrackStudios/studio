@@ -545,6 +545,7 @@ impl Action {
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::Reference(_)
+            | Action::Mastering(_)
             | Action::GainStaging(_)
             | Action::MixCheck(_)
             | Action::MixRead(_)
@@ -915,6 +916,9 @@ pub enum Refusal {
     /// The mix against a reference's: no reference, or nothing to match.
     #[error(transparent)]
     Reference(reference_compare::Refused),
+    /// Hearing the mastering section's: nothing in it.
+    #[error(transparent)]
+    Mastering(mastering_section::Refused),
     /// Gain staging's: nothing heard, no such track.
     #[error(transparent)]
     GainStaging(gain_staging::Refused),
@@ -1121,6 +1125,7 @@ from_errors!(
     Jobs(jobs::JobError),
     AutomationWriting(automation_writing::Refused),
     Reference(reference_compare::Refused),
+    Mastering(mastering_section::Refused),
     GainStaging(gain_staging::Refused),
     Action(ActionError)
 );
@@ -3135,6 +3140,11 @@ actions! {
         SetLevel "set_level" Changes,
         Choose "choose" Changes,
         Match "match" Changes,
+    }
+    // The song played through its mastering section, at the mix's loudness.
+    Mastering("mastering", mastering_section::MasteringAction, mastering_section::MasteringAction) {
+        HearMastering "hear_mastering" Changes,
+        SwapMastering "swap_mastering" Changes,
     }
     // Tracks brought to a loudness by their trims or faders.
     GainStaging("gain_staging", gain_staging::GainStagingAction, gain_staging::GainStagingAction) {

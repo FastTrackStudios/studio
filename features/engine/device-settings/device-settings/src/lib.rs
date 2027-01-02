@@ -174,6 +174,8 @@ pub struct ExportPreset {
     pub no_tail: bool,
     /// A bounce's rate; 0: the project's.
     pub bounce_rate: u32,
+    /// The mix through the song's mastering section, where it has one.
+    pub mastering: bool,
     pub format: ExportDefaults,
 }
 

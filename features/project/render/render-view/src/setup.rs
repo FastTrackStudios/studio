@@ -62,6 +62,10 @@ pub struct Setup {
     pub versions: Vec<Version>,
     pub songs: Songs,
     pub heard: Heard,
+    /// Whether the open song has a mastering section with something in it.
+    pub has_mastering: bool,
+    /// The mix through its mastering section, not the mix only.
+    pub mastering: bool,
     pub over: Over,
     pub start: String,
     pub end: String,
@@ -90,6 +94,8 @@ impl Default for Setup {
             versions: Vec::new(),
             songs: Songs::This,
             heard: Heard::Master,
+            has_mastering: false,
+            mastering: false,
             over: Over::WholeSong,
             start: "0".into(),
             end: String::new(),
@@ -116,6 +122,7 @@ pub const HEARD: [(Heard, &str); 5] = [
     (Heard::Alone, "Tracks alone (before their folder)"),
     (Heard::Versions, "A mix per version"),
 ];
+pub const MASTERING: [(bool, &str); 2] = [(false, "Mix only"), (true, "With mastering")];
 pub const TAIL: [(bool, &str); 2] = [(true, "Until it has rung out"), (false, "None")];
 /// What the form says in place of the bounds for a bounce ([`Setup::bounce`]).
 pub const ALWAYS_WHOLE: &str = "Entire song, always (for a part of it, choose the master or the stems)";
@@ -146,8 +153,21 @@ impl Setup {
             buses: self.buses.clone(),
             versions: self.versions.clone(),
             songs: Songs::This,
+            has_mastering: self.has_mastering,
             ..preset.clone()
         }
+    }
+
+    /// Whether it asks which of the two the mix is: where a mix is made, of
+    /// a song with a mastering section (a set's songs may have one).
+    #[must_use]
+    pub fn asks_mastering(&self) -> bool {
+        (self.has_mastering || self.songs == Songs::Set) && matches!(self.heard, Heard::Master | Heard::MixAndBuses | Heard::Versions)
+    }
+
+    /// Whether the mix goes through its mastering section.
+    fn mastered(&self) -> bool {
+        self.mastering && self.asks_mastering()
     }
 
     /// Whether the form is complete: bounds typed in need both ends, and a
@@ -184,6 +204,7 @@ impl Setup {
                 Songs::Set => BounceSongs::PlayingSet,
             },
             stems: self.heard != Heard::Master,
+            mastering: self.mastered(),
             buses: if self.songs == Songs::This {
                 self.buses.iter().map(|(id, _)| format!("#{}", id.0)).collect()
             } else {
@@ -243,6 +264,7 @@ impl Setup {
         }
         RenderRequest {
             source,
+            mastering: self.mastered(),
             dither: self.dither && self.sample != Sample::Float32,
             range,
             format: Format {

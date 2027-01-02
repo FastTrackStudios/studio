@@ -4320,7 +4320,7 @@ mod signal_chains {
         let chains = effect_chains::slots::chains_of(&fx, |owner| match owner {
             Owner::Track(id) | Owner::Input(id) => project.tracks.get(id).is_some(),
             Owner::Item(id) => project.items.get(id).is_some(),
-            Owner::Master | Owner::Monitoring => true,
+            Owner::Master | Owner::Monitoring | Owner::Mastering => true,
         });
         let parallel = EffectsAction {
             owner: Owner::Track(TrackId(1)),

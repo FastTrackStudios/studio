@@ -805,6 +805,11 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         TIMELINE_IN,
         Port::output::<Audio>("out"),
     ];
+    const MASTERED: &[Port] = &[
+        Port::input::<Audio>("in"),
+        Port::input::<Audio>("dry"),
+        Port::output::<Audio>("out"),
+    ];
     const PLAYER_AUDIO: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const AUDIO_THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
@@ -827,6 +832,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Outlet | Role::Hardware { .. } => AUDIO_THROUGH,
         Role::Phase(_) => PHASE,
         Role::Effect(_) => FADER,
+        Role::Mastered => MASTERED,
         Role::Master | Role::Fader(_) | Role::PreFx(_) | Role::Trim(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,
         Role::Player { .. } => PLAYER_AUDIO,
@@ -1900,4 +1906,64 @@ fn a_way_to_the_house_made_in_the_graph_is_found() {
     let mut live = playback(&song, &makes());
     live.connect_ordered(fader(1), "out", fader(2), "in");
     assert_eq!(leak(&song, &live), Some(fader(1)));
+}
+
+/// A track into a master with its own EQ, and `section` in the mastering one.
+fn with_section(section: Vec<Block>) -> ProjectState {
+    project(Parts {
+        tracks: vec![track(1, None)],
+        effects: vec![owned(Chain::Master, vec![slot(20, "clap:eq")]), owned(Chain::Mastering, section)],
+        ..Parts::default()
+    })
+}
+
+#[test]
+fn a_mastering_section_is_in_no_mix_that_does_not_ask_for_it() {
+    let song = with_section(vec![slot(30, "clap:limiter")]);
+    let mix = describe(&song, &makes());
+    assert!(!mix.has_node(&Role::Effect(Effect::Block(30))));
+    for how in [Mastering::Printed, Mastering::Compared] {
+        let mut without = describe(&with_section(Vec::new()), &makes());
+        let before = without.clone();
+        place_mastering(&mut without, &with_section(Vec::new()), &makes(), how);
+        assert_eq!(without, before, "nothing in it: the mix as it is");
+    }
+}
+
+#[test]
+fn printed_the_mix_goes_out_through_the_section_alone() {
+    let song = with_section(vec![slot(30, "clap:eq"), slot(31, "clap:limiter")]);
+    let mut described = describe(&song, &makes());
+    place_mastering(&mut described, &song, &makes(), Mastering::Printed);
+    let effect = |id| Role::Effect(Effect::Block(id));
+    assert_eq!(into(&described, effect(30)), [Role::Master], "after the master's fader");
+    assert_eq!(into(&described, effect(31)), [effect(30)]);
+    assert_eq!(
+        into(&described, Role::Outlet),
+        [Role::Metronome, effect(31)],
+        "the click isn't mastered"
+    );
+    assert!(!described.has_node(&Role::Mastered));
+    assert_eq!(into(&described, Role::Master), [effect(20)], "the mix's own master is as it was");
+}
+
+#[test]
+fn compared_the_mix_and_the_mastered_mix_meet_where_it_goes_out() {
+    let song = with_section(vec![slot(30, "clap:limiter")]);
+    let mut described = describe(&song, &makes());
+    place_mastering(&mut described, &song, &makes(), Mastering::Compared);
+    let at = |port: &str| -> Vec<Role> {
+        let wires = described.connections().iter();
+        wires
+            .filter(|c| c.to == Role::Mastered && c.input == port)
+            .map(|c| c.from)
+            .collect()
+    };
+    assert_eq!(at("in"), [Role::Effect(Effect::Block(30))]);
+    assert_eq!(at("dry"), [Role::Master]);
+    assert_eq!(
+        into(&described, Role::Outlet),
+        [Role::Metronome, Role::Mastered],
+        "the click isn't mastered"
+    );
 }

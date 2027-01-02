@@ -86,6 +86,7 @@ fn effect_at(project: &ProjectState, owner: Owner, name: &str, id: BlockId) -> S
         Owner::Input(id) => format!("{} input", track(id)),
         Owner::Master => "Master".into(),
         Owner::Monitoring => "Monitor".into(),
+        Owner::Mastering => "Mastering".into(),
         Owner::Item(id) => format!("Item #{}", id.0),
     };
     format!("{place} · {name} #{}", id.0)

@@ -1,4 +1,4 @@
-# Every action, version 1.85
+# Every action, version 1.86
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -2144,6 +2144,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_level` | Move the reference by `db`, by hand. | changes | `db` | 1.0 |
 | `choose` | Compare with `track`; left out, with the song's own reference tracks. | changes | `track`? | 1.0 |
 | `match` | Bring the reference to the mix's loudness: both measured from `from` to `to` seconds (left out, the whole song). | changes | `from`?, `mix_lufs`?, `to`? | 1.0 |
+
+## mastering
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `hear_mastering` | Play the song through its mastering section (`true`), turned down to the mix's loudness, or the mix alone (`false`). | changes | `mastering` | 1.86 |
+| `swap_mastering` | Hear the other one. | changes |  | 1.86 |
 
 ## gain_staging
 

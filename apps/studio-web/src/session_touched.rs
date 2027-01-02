@@ -259,6 +259,29 @@ pub fn EffectBeside(
     }
 }
 
+/// The song's mastering section at a wide page's right, where
+/// [`EffectBeside`] is when one of its effects is open.
+#[component]
+pub fn MasteringBeside(
+    bench: Benched,
+    mastering: Option<session_touch::Mastering>,
+    on_open: Callback<effect_chains::BlockId>,
+    on_close: Callback<()>,
+) -> Element {
+    use_phone_faces();
+    let Benched(bench) = bench;
+    let project = bench.project;
+    let run = use_callback(move |edit: Edit| {
+        // A refusal is on the page's line already.
+        let _ = bench.run(edit);
+    });
+    rsx! {
+        div { "data-mastering-beside": "", style: "position:absolute; inset:0 0 96px auto; width:{BESIDE_PX}px; box-sizing:border-box; border-left:1px solid var(--rule-soft);",
+            session_touch::MasteringWindow { mastering, project, run, open: on_open, on_close }
+        }
+    }
+}
+
 #[component]
 pub fn TouchedSession(
     tab: Tab,
@@ -308,6 +331,8 @@ pub fn TouchedSession(
     let mut playing = use_signal(|| source.borrow().shown().playing);
     let mut looping = use_signal(|| false);
     let mut levels = use_signal(Vec::new);
+    // Heard through its mastering section, and how much louder that is.
+    let mut mastered = use_signal(|| (false, None::<f64>));
     let mut known_shapes = use_signal(|| 0_u64);
     let mut beat = use_signal(|| 0_u64);
     let mut people = use_signal(session_people::Here::default);
@@ -378,6 +403,15 @@ pub fn TouchedSession(
                         let read = latest.borrow().levels.clone().map(|read| read()).unwrap_or_default();
                         if *levels.peek() != read {
                             levels.set(read);
+                        }
+                        let now = latest
+                            .borrow()
+                            .mastering
+                            .clone()
+                            .map(|mastering| mastering(None))
+                            .unwrap_or_default();
+                        if *mastered.peek() != now {
+                            mastered.set(now);
                         }
                         // What an open effect shows is asked with it.
                         beat += 1;
@@ -604,7 +638,20 @@ pub fn TouchedSession(
         let (unsaved, latest) = (unsaved.clone(), latest.clone());
         move |()| save(&unsaved, latest.borrow().keep.as_ref())
     });
+    let hear = use_callback({
+        let latest = latest.clone();
+        move |on: bool| {
+            if let Some(mastering) = latest.borrow().mastering.clone() {
+                mastered.set(mastering(Some(on)));
+            }
+        }
+    });
     let options = session_touch::Options {
+        mastering: played.mastering.is_some().then(|| session_touch::Mastering {
+            on: mastered().0,
+            louder_db: mastered().1,
+            hear,
+        }),
         history: {
             let _ = shown.read();
             labels.borrow().labels()

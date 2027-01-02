@@ -104,6 +104,13 @@ Omit it to measure the original. Both passes are exact even with
 `exact: false`. Limit a comparison to 14,400,000 frames (five minutes
 at 48 kHz).
 
+**The mastering section.** Effects on the chain `mastering` come after the
+master, for the finished file. `mastering_hear_mastering {"mastering": true}`
+plays the song through them, turned down to the mix's loudness and never up;
+`mastering_swap_mastering` plays the other one. An export is the mix only unless it says
+`"mastering": true`, and its report says which it was
+([`render.md`](render.md), "The mastering section").
+
 `before`, `after` and `delta` report the original levels. DC is the mean
 on each channel. Clipped samples count both channels at or above full
 scale. Silence spans are relative to the excerpt and cover at least

@@ -24,6 +24,8 @@ pub(crate) enum Showing {
     /// The strips the FX page can go to.
     Strips,
     Pin,
+    /// The song's mastering section.
+    Mastering,
 }
 
 /// The one that's up.
@@ -45,6 +47,7 @@ pub(crate) fn Sheets(
         Some(Showing::Marker(id)) => rsx! { MarkerSheet { key: "{id.0}", id } },
         Some(Showing::Buses) => rsx! { BusSheet {} },
         Some(Showing::Strips) => rsx! { StripSheet {} },
+        Some(Showing::Mastering) => rsx! { crate::mastering::MasteringSheet { mastering: options.mastering } },
         Some(Showing::Pin) => rsx! { StripSheet { pin:true } },
     }
 }

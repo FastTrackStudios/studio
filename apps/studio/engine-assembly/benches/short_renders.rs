@@ -298,6 +298,7 @@ fn main() {
         engine
             .listening
             .render_mix(render::RenderMix {
+                change: Vec::new(),
                 request,
                 bypass_signal: false,
                 exact: true,

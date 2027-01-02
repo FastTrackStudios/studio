@@ -44,7 +44,10 @@ fn with(song: &ProjectState, actions: impl IntoIterator<Item = ProjectAction>) -
 }
 
 fn effect(song: &ProjectState, track: TrackId, block: Block) -> ProjectState {
-    let owner = Owner::Track(track);
+    on(song, Owner::Track(track), block)
+}
+
+fn on(song: &ProjectState, owner: Owner, block: Block) -> ProjectState {
     let there = song
         .effects
         .chain(owner)
@@ -413,6 +416,20 @@ fn bypassed_effects_are_one_line_a_track_and_nothing_takes_them_out() {
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].what, "Kick has 2 bypassed effects: eq, comp. Are they left over?");
     assert!(all[0].fix.is_none());
+}
+
+#[test]
+fn a_bypassed_effect_in_the_mastering_section_is_said_as_there() {
+    let off = Block {
+        bypass: true,
+        ..Block::signal("50", "eq")
+    };
+    let put_by = on(&song(), Owner::Mastering, off);
+    assert_eq!(found(&put_by), [], "the section put by as a whole");
+    let all = found(&on(&put_by, Owner::Mastering, Block::signal("51", "comp")));
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].what, "The mastering section has 1 bypassed effect: eq. Is it left over?");
+    assert!(all[0].tracks.is_empty());
 }
 
 #[test]
