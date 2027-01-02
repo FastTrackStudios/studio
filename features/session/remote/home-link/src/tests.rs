@@ -792,8 +792,11 @@ async fn listening_switched_from_a_phone_is_told_to_all_and_outlives_its_line() 
     let (page, on_page) = desk(&home).await;
     for (desk, hearing) in [(&phone, &on_phone), (&page, &on_page)] {
         until(hearing, |heard| (heard == Heard::Up).then_some(()));
-        assert!(desk.say(Say::Listening { on: None }));
-        assert_eq!(listening(hearing), Listening { on: false, may: true }, "asking switches nothing");
+        // Asked again on the same line, as a song opened again does.
+        for _ in 0..2 {
+            assert!(desk.say(Say::Listening { on: None }));
+            assert_eq!(listening(hearing), Listening { on: false, may: true }, "asking switches nothing");
+        }
     }
     assert!(phone.say(Say::Listening { on: Some(true) }));
     let on = Listening { on: true, may: true };

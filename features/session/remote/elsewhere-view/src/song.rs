@@ -174,6 +174,7 @@ impl Song {
         let join = song.join(now_ms);
         song.session = song.session.apply(author, &join).expect("a new session takes its first person");
         song.heartbeat(now_ms);
+        song.listens(None);
         song
     }
 

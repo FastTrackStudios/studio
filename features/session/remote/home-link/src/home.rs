@@ -146,8 +146,8 @@ impl Home {
             }
             let may = (self.may)(who).edit;
             *touched |= may && matches!(say, Say::Hand { .. });
-            if matches!(say, Say::Listening { .. }) {
-                listening.ask();
+            if let Say::Listening { on } = &say {
+                listening.ask(on.is_none());
             }
             let house = Arc::clone(&self.house);
             let to_caller = refused.clone();
@@ -364,7 +364,10 @@ impl Home {
                 before.open = Some(open.clone());
                 news.push(News::Open(open));
             }
-            if listening.is_asked() {
+            if let Some(anew) = listening.is_asked() {
+                if anew {
+                    before.listening = None;
+                }
                 let now = Listening {
                     on: self.house.listening(),
                     may: (self.may)(who).edit,
@@ -420,15 +423,22 @@ impl Drop for Measuring {
 
 /// Whether the desk asked to be told: one from before an update can't be.
 #[derive(Default)]
-struct AskedOf(AtomicBool);
+struct AskedOf {
+    ever: AtomicBool,
+    anew: AtomicBool,
+}
 
 impl AskedOf {
-    fn ask(&self) {
-        self.0.store(true, Ordering::Release);
+    /// It did, and waits for an answer, or only says how it is to be.
+    fn ask(&self, waits: bool) {
+        self.anew.fetch_or(waits, Ordering::AcqRel);
+        self.ever.store(true, Ordering::Release);
     }
 
-    fn is_asked(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+    /// None when it never did, and whether it did since this was last called:
+    /// a song opened again on the same line knows nothing of the answer before.
+    fn is_asked(&self) -> Option<bool> {
+        self.ever.load(Ordering::Acquire).then(|| self.anew.swap(false, Ordering::AcqRel))
     }
 }
 
