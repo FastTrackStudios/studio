@@ -1,4 +1,4 @@
-# Every action, version 1.75
+# Every action, version 1.76
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1813,6 +1813,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `compare` | Compare a proposed mix on an offline copy. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
+| `compare_sounds` | Two of the song, an export and any sound file, lined up in time and at the same loudness: what differs in words first, then loudness, tone in thirds of an octave, width, mono and punch (how far the hits stand out), overall and in each section. | reads | `a`?, `b`, `sections`?, `span`? | 1.76 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
 | `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |
