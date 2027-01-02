@@ -84,7 +84,7 @@ fn versions_are_made_in_one_call_each_with_its_figures_and_one_is_made_the_songs
     let before = engine.project.state();
     let ceilings = [-1.0, -3.0, -6.0];
     let mut versions = vec![json!({ "name": "As it is" })];
-    versions.extend(ceilings.map(|ceiling| json!({ "name": format!("Ceiling {ceiling}"), "change": [limiter(ceiling)] })));
+    versions.extend(ceilings.map(|ceiling| json!({ "name": format!("Ceiling {ceiling:.1}"), "change": [limiter(ceiling)] })));
     let report = export(&engine, &dir.path().join("Out"), json!({ "versions": versions }));
     let names: Vec<&str> = report.songs.iter().map(|song| song.version.as_str()).collect();
     assert_eq!(names, ["As it is", "Ceiling -1.0", "Ceiling -3.0", "Ceiling -6.0"]);
