@@ -272,7 +272,16 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let mut showing = use_signal(|| None::<Showing>);
     let has_set = screen.set.read().current.is_some();
     let opens = |what| has_set.then(|| Callback::new(move |()| showing.set(Some(what))));
+    let heard = (screen.mastering)();
+    let mastering = screen.clone();
+    let hear =
+        use_callback(move |on: bool| mastering.run_action(mastering_section::MasteringAction::HearMastering { mastering: on }.into()));
     let options = session_touch::Options {
+        mastering: Some(session_touch::Mastering {
+            on: heard.on,
+            louder_db: heard.louder_db,
+            hear,
+        }),
         history: [
             steps.last().map(|line| line.words.clone()),
             steps.lines.iter().find(|line| line.undone).map(|line| line.words.clone()),

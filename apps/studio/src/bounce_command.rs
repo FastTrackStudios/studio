@@ -25,6 +25,8 @@ const USAGE: &str = r#"session bounce [song]... [options]
   --buses Drums,Vox      these buses, by name, as the stems; two of one name:
                          with a folder (Vox/Lead) or the track's number (#98)
   --no-mix               the stems only
+  --mastering            the mix through the song's mastering section (else
+                         the mix only; stems never go through it)
   --float                32-bit float (else 24-bit)
   --rate <hz>            else the project's own
   --tail <seconds>       the longest it rings out (10)
@@ -83,6 +85,7 @@ fn parse(args: &[String], here: &std::path::Path) -> Result<Ask, String> {
                     .collect();
             }
             "--no-mix" => (request.mix, request.stems) = (false, true),
+            "--mastering" => request.mastering = true,
             "--float" => request.sample = Sample::Float32,
             "--rate" => request.sample_rate = Some(value()?.parse().map_err(|_| "--rate is in Hz: 48000".to_owned())?),
             "--tail" => {
@@ -129,6 +132,9 @@ fn table(report: &BounceReport) -> String {
                 file.loudness.true_peak_dbtp,
                 file.clips,
             ));
+        }
+        if song.mastering {
+            lines.push("  with mastering".to_owned());
         }
         if let render::BouncePhase::Failed { why } = &song.phase {
             lines.push(format!("{}: not made: {why}", song.title));

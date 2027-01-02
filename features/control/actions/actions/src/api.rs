@@ -52,6 +52,8 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("mastering.hear_mastering", ApiVersion::new(1, 85)),
+    ("mastering.swap_mastering", ApiVersion::new(1, 85)),
     ("command.toggle_mix_check", ApiVersion::new(1, 84)),
     ("mix_check.check_mix", ApiVersion::new(1, 84)),
     ("edit.set_strength", ApiVersion::new(1, 83)),

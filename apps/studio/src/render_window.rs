@@ -687,6 +687,7 @@ pub(crate) fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup:
         .unwrap_or_else(|| screen.studio().borrow().timeline().presence.tracks.clone());
     render_view::setup::Setup {
         versions: render::versions(&screen.project.read().tracks, &chosen),
+        has_mastering: mastering_section::is_used(&screen.project.read().effects),
         folder: sheet.folder.clone().unwrap_or(setup.folder),
         ..setup
     }
@@ -712,6 +713,7 @@ fn presets_of(screen: &Screen) -> Vec<(String, render_view::setup::Setup)> {
             end: preset.end,
             tail: !preset.no_tail,
             bounce_rate: (preset.bounce_rate > 0).then_some(preset.bounce_rate),
+            mastering: preset.mastering,
             ..formed(preset.format)
         };
         (preset.name, setup)
@@ -740,6 +742,7 @@ fn kept(name: &str, form: &render_view::setup::Setup) -> ExportPreset {
         end: form.end.clone(),
         no_tail: !form.tail,
         bounce_rate: form.bounce_rate.unwrap_or(0),
+        mastering: form.mastering,
         format: ExportDefaults {
             aiff: form.aiff,
             sample: place(&SAMPLES, &form.sample),

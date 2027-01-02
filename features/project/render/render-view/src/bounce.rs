@@ -27,7 +27,9 @@ fn said(song: &BouncedSong) -> (String, bool) {
             .into_iter()
             .flatten()
             .collect();
-            (left_out.join(" · "), false)
+            // Which it was, where there was one to choose.
+            let mastered = song.mastering.then(|| "With mastering".to_owned());
+            (mastered.into_iter().chain(left_out).collect::<Vec<_>>().join(" · "), false)
         }
     }
 }

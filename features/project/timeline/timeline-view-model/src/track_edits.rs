@@ -462,7 +462,7 @@ impl Copies {
             Fx::Track(t) => self.tracks.get(&t).copied().map(Fx::Track),
             Fx::Input(t) => self.tracks.get(&t).copied().map(Fx::Input),
             Fx::Item(i) => self.items.get(&i).copied().map(Fx::Item),
-            Fx::Master | Fx::Monitoring => None,
+            Fx::Master | Fx::Monitoring | Fx::Mastering => None,
         }
     }
 

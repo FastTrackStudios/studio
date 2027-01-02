@@ -310,6 +310,8 @@ pub struct Screen {
     pub hearing: Signal<setlist::Hearing>,
     /// The mix against its reference, as the engine has it.
     pub compared: Signal<reference_compare::Compared>,
+    /// Whether the song is heard through its mastering section.
+    pub mastering: Signal<mastering_section::Heard>,
     /// How many times the master's loudness was measured afresh.
     pub measured_afresh: Signal<u64>,
     pub link_song: Signal<Option<String>>,
@@ -860,6 +862,7 @@ impl Screen {
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
             compared: Signal::new(reference_compare::Compared::default()),
+            mastering: Signal::new(mastering_section::Heard::default()),
             measured_afresh: Signal::new(0),
             riding: Signal::new(Default::default()),
             link_song: Signal::new(None),
@@ -6016,6 +6019,15 @@ impl Screen {
             if *shown.peek() != compared {
                 shown.set(compared);
             }
+            // None: the engine is at work on its mix; the next look says.
+            if let Some(mut heard) = engine.mastering_heard() {
+                // To a tenth: what's shown.
+                heard.louder_db = heard.louder_db.map(|db| (db * 10.0).round() / 10.0);
+                let mut mastering = self.mastering;
+                if *mastering.peek() != heard {
+                    mastering.set(heard);
+                }
+            }
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
@@ -9867,6 +9879,7 @@ fn effect_owner(tracks: &track::Tracks, owner: Option<effect_chains::Owner>) -> 
         }
         Some(effect_chains::Owner::Master) => "Master".to_owned(),
         Some(effect_chains::Owner::Monitoring) => "Monitoring".to_owned(),
+        Some(effect_chains::Owner::Mastering) => "Mastering".to_owned(),
         Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
         None => String::new(),
     }
@@ -9985,7 +9998,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
             on.map(|track| tracks.names(track).into_iter().map(str::to_owned).collect())
                 .unwrap_or_default()
         }
-        Some(effect_chains::Owner::Master | effect_chains::Owner::Monitoring) | None => Vec::new(),
+        Some(effect_chains::Owner::Master | effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering) | None => Vec::new(),
     };
     let registry = use_hook(signal_view::builtin::registry);
     let kind = use_memo(move || moved.read().effects.block(block()).map(|(_, _, b)| b.kind.processor().id));
@@ -10716,7 +10729,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true, layout }
         }
         }
-        div {style:"height:100%;flex:none;box-sizing:border-box;padding-top:{corner}px;display:flex;",crate::reference::LoudnessHere { length, folded, on_fold }}
+        div {style:"height:100%;flex:none;box-sizing:border-box;padding-top:{corner}px;display:flex;",crate::reference::LoudnessHere { length, folded, on_fold, execute }}
         if let Some((track,x))=meter_at() {
             strip_meter::StripMeter { key:"meter-{track.0}",track,left:x+f64::from(width),close:move |()|meter_at.set(None) }
         }

@@ -139,3 +139,43 @@ fn a_struck_note_does_not_end_the_song_s_own() {
     let sound = playing(&mut engine, 1.0);
     assert!(loudest(&sound, 0.6, 0.9) > 0.02, "the song's note goes on");
 }
+
+/// The mastering section in a page: the mix until it's asked for, then at
+/// the mix's loudness, and the mix again with the next song.
+#[test]
+fn a_song_is_heard_with_its_mastering_at_the_mixs_loudness() {
+    let made = tempfile::tempdir().unwrap();
+    let pack = tones(made.path(), "tones", 440.0);
+    let plain = ProjectState::default().apply_all(&track_on("tones")).unwrap();
+    let trim = signal::Block {
+        params: [("in_gain".to_owned(), 12.0), ("ceiling".to_owned(), -1.0)].into(),
+        ..signal::Block::new("90", signal::BlockKind::Signal("master-limiter".into()))
+    };
+    let action = effect_chains::EffectsAction {
+        owner: effect_chains::Owner::Mastering,
+        action: signal::ChainAction::AddBlock {
+            layer: "Main".into(),
+            block: trim,
+            at: None,
+        },
+    };
+    let song = plain.apply(&action.into()).unwrap();
+    let sound = |project: &ProjectState, on: bool| {
+        let mut engine = WebEngine::new(RATE).unwrap();
+        engine.load(project.clone()).unwrap();
+        engine.install_instrument("tones", std::fs::read(&pack).unwrap()).unwrap();
+        engine.command(Command::Mastering(on)).unwrap();
+        let sound = playing(&mut engine, 1.0);
+        let louder = engine.report().mastering_louder_db;
+        engine.load(project.clone()).unwrap();
+        assert!(engine.report().mastering_louder_db.is_none(), "another song starts as its mix");
+        (sound, louder)
+    };
+    let (mix, _) = sound(&plain, false);
+    let (without, none) = sound(&song, false);
+    assert!(mix == without && none.is_none(), "not asked for: the mix, to the sample");
+    let (mastered, louder) = sound(&song, true);
+    assert!((louder.unwrap() - 12.04).abs() < 0.3, "{louder:?}");
+    let (mix, mastered) = (loudest(&mix, 0.6, 0.9), loudest(&mastered, 0.6, 0.9));
+    assert!(mix > 0.02 && (mastered / mix - 1.0).abs() < 0.03, "{mastered} against {mix}");
+}

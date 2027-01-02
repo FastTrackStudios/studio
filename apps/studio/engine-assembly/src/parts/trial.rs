@@ -77,7 +77,8 @@ impl Engine {
         }
     }
 
-    /// `action` answered, when it renders with trial changes: `mixdown`'s
+    /// `action` answered, when it renders with trial changes or with the
+    /// mastering section: `mixdown`'s
     /// song frozen now, with them, through a render engine of its own. None
     /// when it's any other.
     pub(crate) fn listen_to_trial(
@@ -89,7 +90,8 @@ impl Engine {
         let (A::RenderMix(asked) | A::StartRender(asked)) = action else {
             return None;
         };
-        if asked.change.is_empty() {
+        let is_mastered = asked.request.mastering;
+        if asked.change.is_empty() && !is_mastered {
             return None;
         }
         let mut song = mixdown.as_it_is();
@@ -97,6 +99,12 @@ impl Engine {
             Ok(state) => state,
             Err(why) => return Some(Err(ListenError::Failed { why })),
         };
+        if is_mastered {
+            song = match song.mastered() {
+                Ok(song) => song,
+                Err(why) => return Some(Err(ListenError::Failed { why })),
+            };
+        }
         let listening: render::ListeningRef = Arc::new(Traced(self.trials.on(Arc::new(song))));
         Some(crate::parts::render::listen_with(&listening, action.clone()))
     }

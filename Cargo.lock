@@ -293,6 +293,7 @@ dependencies = [
  "lights",
  "macros",
  "marker",
+ "mastering-section",
  "media-finding",
  "media-streaming",
  "midi-audition",
@@ -15059,6 +15060,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mastering-section"
+version = "26.12.3"
+dependencies = [
+ "effect-chains",
+ "schemars",
+ "serde",
+ "serde_json",
+ "signal",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -25141,6 +25154,7 @@ dependencies = [
  "macros",
  "mark-manager",
  "marker",
+ "mastering-section",
  "media",
  "media-bay",
  "media-finding",
@@ -25622,6 +25636,7 @@ dependencies = [
  "macro-files",
  "macros",
  "marker",
+ "mastering-section",
  "media",
  "media-conformance",
  "media-finding",

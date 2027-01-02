@@ -28,7 +28,7 @@ fn strip_of(chain: Chain) -> Option<StripId> {
     match chain {
         Chain::Track(track) | Chain::Input(track) => Some(track.into()),
         Chain::Master => Some(StripId::MASTER),
-        Chain::Item(_) | Chain::Monitoring => None,
+        Chain::Item(_) | Chain::Monitoring | Chain::Mastering => None,
     }
 }
 

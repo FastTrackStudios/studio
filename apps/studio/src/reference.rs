@@ -20,6 +20,8 @@ pub(crate) fn LoudnessHere(
     length: ReadSignal<f64>,
     #[props(default)] folded: bool,
     #[props(default)] on_fold: Option<EventHandler<bool>>,
+    /// Where the mastering section's own edits go.
+    execute: Callback<mixer_view_model::Edit, Result<(), mixer_view_model::Refusal>>,
 ) -> Element {
     let screen: Screen = use_context();
     let (project, transport, compared) = (screen.project, screen.transport, screen.compared);
@@ -122,8 +124,21 @@ pub(crate) fn LoudnessHere(
     let mut snapshots = screen.versions;
     let mut overview = use_signal(|| false);
     let mut browsing = use_signal(|| false);
+    // The mastering section: its effects, and the song with them or without.
+    let mut section = use_signal(|| false);
+    let mastering = screen.clone();
+    let has_mastering = use_memo(move || mastering_section::is_used(&project.read().effects));
+    let heard = (screen.mastering)();
     rsx! {
         if overview(){crate::mix_overview::Overview{open:overview}}
+        if section() {
+            Dialog { title: "Mastering", width: 300, onclose: move |()| section.set(false),
+                div { "data-mastering-section": "", style: "width:236px; height:280px; margin:0 auto;",
+                    mixer_view::components::rack::MasteringRack { project: project(), execute }
+                }
+                div { class: "fts-w-note", "After the mix's master, for the finished file: exported when you choose “With mastering”." }
+            }
+        }
         if browsing(){
             WavePicker{open:browsing,title:"Mix reference",picked:import}
         }
@@ -135,6 +150,9 @@ pub(crate) fn LoudnessHere(
             on_overview:move|()|overview.set(true),
             on_snapshots:move|()|snapshots.set(true),
             on_browse:move|()|browsing.set(true),
+            mastering: has_mastering().then_some((heard.on, heard.louder_db)),
+            on_mastering: move |mastering_on: bool| mastering.run_action(mastering_section::MasteringAction::HearMastering { mastering: mastering_on }.into()),
+            on_section: move |()| section.set(true),
             levels: screen.levels,
             playhead: screen.playhead,
             playing,

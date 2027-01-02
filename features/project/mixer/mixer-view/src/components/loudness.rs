@@ -3,7 +3,6 @@
 //! length as it's heard. A double click on any of it measures afresh. In a
 //! song with a reference, a switch between the mix and the reference.
 
-use ::theme::look::Color;
 use dioxus::prelude::*;
 use mixer::{Levels, Loudness, StripId};
 use mixer_view_model::loudness::{GATE, History, PER_SECOND, height, path, said};
@@ -54,6 +53,16 @@ pub fn MasterLoudness(
     /// The reference (`true`) or the mix pressed.
     #[props(default)]
     on_reference: EventHandler<bool>,
+    /// The song heard through its mastering section, and how much louder
+    /// that makes it, dB; none in a song without one.
+    #[props(default)]
+    mastering: Option<(bool, Option<f64>)>,
+    /// With mastering (`true`) or the mix pressed.
+    #[props(default)]
+    on_mastering: EventHandler<bool>,
+    /// Opens the mastering section.
+    #[props(default)]
+    on_section: Option<EventHandler<()>>,
     #[props(default)] on_browse: Option<EventHandler<()>>,
     #[props(default)] on_history: Option<EventHandler<()>>,
     #[props(default)] on_overview: Option<EventHandler<()>>,
@@ -221,6 +230,29 @@ pub fn MasterLoudness(
                     } else {
                     div { "data-reading": "matched", style: "font-size:11px; color:{faint}; text-align:right;", "{db:+.1} dB" } }
                 }
+            }
+            if let Some((on, louder)) = mastering {
+                div { title: "The song with its mastering section or without, at the same loudness",
+                    style: "display:flex; height:22px; flex:none; border-radius:5px; overflow:hidden; background:{rule};",
+                    ondoubleclick: move |event| event.stop_propagation(),
+                    for (label, name, is) in [("Mix", "mix", false), ("Master", "mastering", true)] {
+                        div {
+                            key: "{name}",
+                            "data-hear-mastering": "{name}",
+                            "data-on": "{on == is}",
+                            role: "button",
+                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:{accent}; color:{lit};" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
+                            onclick: move |_| on_mastering.call(is),
+                            "{label}"
+                        }
+                    }
+                }
+                if let Some(db) = louder.filter(|_| on) {
+                    div { "data-reading": "mastering-louder", title: "How much louder it is, which is taken off while you listen", style: "font-size:11px; color:{faint}; text-align:right;", "{db:+.1} dB matched" }
+                }
+            }
+            if let Some(open) = on_section {
+                button { "data-mastering": "open", title: "Effects for the finished file, after the mix's master", style: "{button}", ondoubleclick: move |e| e.stop_propagation(), onclick: move |_| open.call(()), "Mastering…" }
             }
             if let Some(overview)=on_overview{
                 button{style:"{button}",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}

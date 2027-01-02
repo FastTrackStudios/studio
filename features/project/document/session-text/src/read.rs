@@ -1431,7 +1431,7 @@ impl<'t> Reader<'t> {
     }
 
     fn chain(&self, value: &Value) -> Result<Chain> {
-        const WHAT: &str = "a chain (@track(1), @input(1), @item(1), @master or @monitoring)";
+        const WHAT: &str = "a chain (@track(1), @input(1), @item(1), @master, @monitoring or @mastering)";
         let (tag, payload) = self.tagged(value, WHAT)?;
         let arg = |what| -> Result<u64> { self.whole(&self.args(value, payload, 1, WHAT)?[0], what) };
         Ok(match tag {
@@ -1445,6 +1445,10 @@ impl<'t> Reader<'t> {
             "monitoring" => {
                 self.args(value, payload, 0, WHAT)?;
                 Chain::Monitoring
+            }
+            "mastering" => {
+                self.args(value, payload, 0, WHAT)?;
+                Chain::Mastering
             }
             _ => return Err(self.expected(value, WHAT)),
         })

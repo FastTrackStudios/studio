@@ -14,6 +14,10 @@ impl Engine {
         let project = self.project.state();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.compare(reference_compare::following(Compared::default(), &project), &project);
+        if mix.mastering.placed().is_some() {
+            mix.mastering = super::mastering::Mastered::Out;
+            mix.follow(&project);
+        }
         drop(mix);
         self.meters.measure_master_afresh();
     }

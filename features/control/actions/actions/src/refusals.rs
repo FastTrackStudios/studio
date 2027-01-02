@@ -153,6 +153,7 @@ contracts! {
     Group: "read.get_project";
     MixSnapshot: "read.get_project";
     Reference: "read.get_project";
+    Mastering: "read.get_project";
     GainStaging: "read.get_project";
     Timebase: "read.get_project";
     Editing: "read.get_project";
@@ -319,6 +320,9 @@ reasons! {
     effect_settings::SettingRefused {
         NotFound: NoSuchEffect NoSuchSetting NoSuchTrack NoSuchBand;
         Refused: NotOurs NothingNamed NamedTwice OutOfRange NotAChoice Unreadable TakesNoKey NotOnATrack KeyedElsewhere NoChannelsLeft;
+    }
+    mastering_section::Refused {
+        NotFound: NothingInIt;
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;
@@ -782,7 +786,7 @@ reasons! {
         NotFound: NoSuchMark NoSuchTrack;
         Conflict: NoTimeSelection OverMedia NoRegions NoTracks NotRendering;
         Refused: SampleRate FormatSample TailTooLong TailLevel Target EmptyName FolderOutside EmptyRange NothingToRender
-            OutOfTurn TooManyVersions VersionName;
+            OutOfTurn TooManyVersions VersionName NothingToMaster;
         Busy(5000): Busy;
     }
     ActionError {

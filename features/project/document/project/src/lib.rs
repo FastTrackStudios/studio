@@ -356,7 +356,7 @@ impl ProjectState {
                     effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(ModeOwner::Track(track)),
                     effect_chains::Owner::Master => Some(ModeOwner::Master),
                     effect_chains::Owner::Item(item) => item_track(item.0),
-                    effect_chains::Owner::Monitoring => None,
+                    effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering => None,
                 }
             }
             Holder::Project | Holder::Lighting | Holder::Video => None,
@@ -1054,7 +1054,7 @@ fn owner_is_there(owner: effect_chains::Owner, tracks: &Tracks, items: &Items) -
     match owner {
         effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => tracks.get(track).is_some(),
         effect_chains::Owner::Item(item) => items.get(item).is_some(),
-        effect_chains::Owner::Master | effect_chains::Owner::Monitoring => true,
+        effect_chains::Owner::Master | effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering => true,
     }
 }
 

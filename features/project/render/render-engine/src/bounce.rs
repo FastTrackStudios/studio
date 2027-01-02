@@ -125,6 +125,7 @@ impl Bounces {
                     title: song.title.clone(),
                     version: song.version.name.clone(),
                     change: song.version.change.clone(),
+                    mastering: request.mastering,
                     ..BouncedSong::default()
                 })
                 .collect(),

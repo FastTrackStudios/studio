@@ -126,6 +126,7 @@ pub fn rows(project: &ProjectState) -> Vec<FxRow> {
             }
             Owner::Master => (None, "Master".to_owned()),
             Owner::Monitoring => (None, "Monitoring".to_owned()),
+            Owner::Mastering => (None, "Mastering".to_owned()),
         };
         let colour = track.and_then(|track| project.mixer.look(track).color);
         for layer in &owned.chain.lanes {

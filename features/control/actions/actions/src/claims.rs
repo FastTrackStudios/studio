@@ -59,7 +59,7 @@ pub fn track_of(project: &ProjectState, what: Target) -> Option<TrackId> {
         Target::Effect { block } => match project.effects.block(block)?.0 {
             effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(track),
             effect_chains::Owner::Item(item) => track_of(project, on_item(item)),
-            effect_chains::Owner::Master | effect_chains::Owner::Monitoring => None,
+            effect_chains::Owner::Master | effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering => None,
         },
         Target::Track { track } => Some(track),
         Target::Tempo | Target::Key | Target::Session => None,
@@ -99,7 +99,7 @@ const fn of_owner(owner: effect_chains::Owner) -> Target {
     match owner {
         effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => on_track(track),
         effect_chains::Owner::Item(item) => on_item(item),
-        effect_chains::Owner::Master | effect_chains::Owner::Monitoring => Target::Session,
+        effect_chains::Owner::Master | effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering => Target::Session,
     }
 }
 

@@ -191,6 +191,8 @@ struct Engine {
     closed: bool,
     /// What of the song loaded it can't play, in words.
     silent: Option<String>,
+    /// The song loaded is heard through its mastering section.
+    mastering: bool,
     /// Why it didn't open.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser opens it"))]
     failed: Option<String>,
@@ -368,6 +370,33 @@ impl EnginePlayer {
             #[cfg(not(target_arch = "wasm32"))]
             let _ = (&engine, action);
         })
+    }
+
+    /// The song through its mastering section, or the mix: the one song
+    /// loaded, until another is. Nothing before the engine is open.
+    #[cfg(feature = "session-pages")]
+    pub fn hear_mastering(&self, on: bool) {
+        self.engine.borrow_mut().mastering = on;
+        #[cfg(target_arch = "wasm32")]
+        if let Some(js) = self.engine.borrow().js.clone() {
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(why) = web::mastering(&js, on).await {
+                    web_sys::console::warn_1(&format!("mastering: {why}").into());
+                }
+            });
+        }
+    }
+
+    /// Whether it's heard so, and how much louder the section makes the
+    /// song, dB (to a tenth), while it is.
+    #[cfg(feature = "session-pages")]
+    pub fn mastering(&self) -> (bool, Option<f64>) {
+        let engine = self.engine.borrow();
+        #[cfg(target_arch = "wasm32")]
+        let louder = engine.js.as_ref().filter(|_| engine.mastering).and_then(web::mastering_louder_db);
+        #[cfg(not(target_arch = "wasm32"))]
+        let louder = None::<f64>;
+        (engine.mastering, louder.map(|db| (db * 10.0).round() / 10.0))
     }
 
     /// Each strip's meter as the engine last said it; none before it's open.
@@ -967,6 +996,19 @@ mod web {
         ask(js, "command", &[command.into()]).await
     }
 
+    /// The song through its mastering section, or the mix.
+    pub async fn mastering(js: &JsValue, on: bool) -> Result<JsValue, String> {
+        let command = Object::new();
+        set(&command, "mastering", &on.into());
+        ask(js, "command", &[command.into()]).await
+    }
+
+    /// As the engine's last report says it.
+    pub fn mastering_louder_db(js: &JsValue) -> Option<f64> {
+        let report = Reflect::get(js, &"report".into()).ok().filter(JsValue::is_object)?;
+        Reflect::get(&report, &"mastering_louder_db".into()).ok()?.as_f64()
+    }
+
     /// What was asked while it opened or loaded, done in order, the session
     /// of the song the set is on loaded first. One at a time.
     pub fn drain(player: EnginePlayer) {
@@ -1008,6 +1050,7 @@ mod web {
     /// so when it isn't here yet: looked for again ([`super::Engine::looks_again`]).
     async fn loaded(player: &EnginePlayer, js: &JsValue, song: &SongOf) -> bool {
         // The song before is over, however long this one takes to come.
+        player.engine.borrow_mut().mastering = false;
         if player.engine.borrow_mut().loaded.take().is_some() {
             let _ = ask(js, "stop", &[]).await;
         }

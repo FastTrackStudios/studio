@@ -94,6 +94,7 @@ impl EngineMixdown {
             plugins,
             tuner,
             as_played: false,
+            mastering: false,
         }
     }
 
@@ -129,6 +130,7 @@ impl EngineMixdown {
                 plugins: Vec::new(),
                 tuner: None,
                 as_played: false,
+                mastering: false,
             });
         }
         Err("it was being opened: try again".into())
@@ -157,6 +159,8 @@ pub(crate) struct SongAsItWas {
     /// In the sound card's own blocks, by as many workers as play it live:
     /// a measure of the work, not a render.
     pub(crate) as_played: bool,
+    /// Whether the mix is rendered through the song's mastering section.
+    pub(crate) mastering: bool,
 }
 
 impl SongAsItWas {
@@ -835,6 +839,9 @@ impl SongAsItWas {
         let workers = {
             let mut mix = copy.mix.lock().unwrap_or_else(PoisonError::into_inner);
             mix.graph.for_export();
+            if self.mastering && !matches!(hears, Hears::Solo { .. } | Hears::Point { .. }) {
+                mix.mastering = crate::parts::mastering::Mastered::Printed;
+            }
             mix.strikes = crate::parts::mix::strikes_in(&self.state);
             mix.graph.workers().clone()
         };
@@ -1141,6 +1148,18 @@ impl Mixdown for SongAsItWas {
 }
 
 impl SongAsItWas {
+    /// The same song, its mix through its mastering section.
+    ///
+    /// # Errors
+    /// There's nothing in it: a file without it isn't what was asked for.
+    pub(crate) fn mastered(mut self) -> Result<Self, String> {
+        if !mastering_section::is_used(&self.state.effects) {
+            return Err(mastering_section::Refused::NothingInIt.to_string());
+        }
+        self.mastering = true;
+        Ok(self)
+    }
+
     /// Apply the entry's controls to the offline copy alone. A limiter
     /// already on the master keeps its release and stereo settings.
     pub(crate) fn master_for_album(&mut self, plan: &setlist::AlbumTrack) -> Result<Vec<String>, String> {

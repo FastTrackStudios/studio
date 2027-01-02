@@ -1149,3 +1149,14 @@ pub fn MasterRack(project: ProjectState, execute: Callback<mixer_view_model::Edi
     let naming = use_signal(|| None);
     rsx! {InsertRack{project,owners:vec![Owner::Master],beside:vec![],picked:vec![],width:236.,scroll,room:(236.,530.),aside:510.,open,naming}}
 }
+
+/// The mastering section's effects, by themselves: added, dragged and opened
+/// as any strip's.
+#[component]
+pub fn MasteringRack(project: ProjectState, execute: Callback<mixer_view_model::Edit, Result<(), mixer_view_model::Refusal>>) -> Element {
+    use_context_provider(|| crate::controls::Execute(execute));
+    let scroll = use_signal(|| 0.);
+    let open = use_signal(Vec::new);
+    let naming = use_signal(|| None);
+    rsx! {InsertRack{project,owners:vec![Owner::Mastering],beside:vec![],picked:vec![],width:236.,scroll,room:(236.,280.),aside:0.,open,naming}}
+}

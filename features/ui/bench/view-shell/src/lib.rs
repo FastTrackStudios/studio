@@ -1132,6 +1132,7 @@ fn chain_owner(owner: signal::Owner) -> effect_chains::Owner {
         signal::Owner::Item(id) => effect_chains::Owner::Item(item::ItemId(id)),
         signal::Owner::Master => effect_chains::Owner::Master,
         signal::Owner::Monitoring => effect_chains::Owner::Monitoring,
+        signal::Owner::Mastering => effect_chains::Owner::Mastering,
     }
 }
 

@@ -72,7 +72,7 @@ fn bands_in_words(song: &project::ProjectState, owner: Owner, block: &signal::Bl
     let tracks = match owner {
         Owner::Track(track) | Owner::Input(track) => song.tracks.names(track),
         Owner::Item(item) => song.items.get(item).map(|item| song.tracks.names(item.track)).unwrap_or_default(),
-        Owner::Master | Owner::Monitoring => Vec::new(),
+        Owner::Master | Owner::Monitoring | Owner::Mastering => Vec::new(),
     };
     let chosen = block.texts.get(eq_regions::PROFILE).map(String::as_str);
     let bands = Bands {
@@ -884,6 +884,7 @@ pub(crate) fn chain_owner(owner: signal::Owner) -> effect_chains::Owner {
         signal::Owner::Item(id) => Owner::Item(item::ItemId(id)),
         signal::Owner::Master => Owner::Master,
         signal::Owner::Monitoring => Owner::Monitoring,
+        signal::Owner::Mastering => Owner::Mastering,
     }
 }
 

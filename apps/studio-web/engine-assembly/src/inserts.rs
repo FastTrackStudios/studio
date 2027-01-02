@@ -20,7 +20,7 @@ const SAMPLER: &str = "sampler";
 /// The built-in effects made here: the desktop's, less those that read
 /// files (a capture, a microphone's model) or follow notes (pitch
 /// correction, the drum trigger).
-const EFFECTS: [&str; 14] = [
+const EFFECTS: [&str; 15] = [
     "saturation",
     "eq",
     "gate",
@@ -28,6 +28,7 @@ const EFFECTS: [&str; 14] = [
     "de-esser",
     "bass-channel",
     "limiter",
+    "master-limiter",
     "transient",
     "bass-enhancer",
     "pitch",
@@ -242,6 +243,7 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
             bass_channel::parameters()
         ),
         "limiter" => variable!(limiter_engine::Limiter::new(rate, MAX_FRAMES), limiter::parameters()),
+        "master-limiter" => fixed!(limiter_engine::MasterLimiter::new(rate, MAX_FRAMES), limiter::master_parameters()),
         "delay" => fixed!(delay_engine::Delay::new(rate, MAX_FRAMES), delay::parameters(), collect),
         "reverb" => fixed!(reverb_engine::Reverb::new(rate, MAX_FRAMES), reverb::parameters(), collect),
         "modulation" => fixed!(

@@ -182,7 +182,7 @@ pub fn split(project: &ProjectState) -> (ProjectState, ProjectState) {
     let owned = |chain: &effect_chains::OwnedChain| match chain.owner {
         effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => lit.contains(&track),
         effect_chains::Owner::Item(item) => lit_items.contains(&item),
-        effect_chains::Owner::Master | effect_chains::Owner::Monitoring => false,
+        effect_chains::Owner::Master | effect_chains::Owner::Monitoring | effect_chains::Owner::Mastering => false,
     };
     let moves = |envelope: &automation::Envelope| automation::track_of(&envelope.target).is_some_and(|track| lit.contains(&track));
     song.effects.retain(|chain| !owned(chain));

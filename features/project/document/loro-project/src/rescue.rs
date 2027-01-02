@@ -713,7 +713,7 @@ pub(super) fn owner_at(map: &str, key: &str) -> Option<At> {
             Owner::Track(track) | Owner::Input(track) => Some((TRACKS, track.0.to_string())),
             Owner::Item(item) => Some((ITEMS, item.0.to_string())),
             // The song's own, which both have.
-            Owner::Master | Owner::Monitoring => Some((TRACKS, String::new())),
+            Owner::Master | Owner::Monitoring | Owner::Mastering => Some((TRACKS, String::new())),
         },
         _ => None,
     }
@@ -995,7 +995,7 @@ impl Homes {
             Owner::Track(track) => Owner::Track(self.track(track)),
             Owner::Input(track) => Owner::Input(self.track(track)),
             Owner::Item(item) => Owner::Item(self.item(item)),
-            Owner::Master | Owner::Monitoring => owner,
+            Owner::Master | Owner::Monitoring | Owner::Mastering => owner,
         }
     }
 

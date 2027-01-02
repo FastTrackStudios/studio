@@ -26,7 +26,7 @@ use window_parts::{Button, Choices, Field, Head, Item, Tick, Tone, look};
 
 use crate::bounce::BounceStatus;
 use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, silent_end, waveform};
-use crate::setup::{ALWAYS_WHOLE, HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
+use crate::setup::{ALWAYS_WHOLE, HEARD, Heard, LEVELS, MASTERING, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
@@ -271,6 +271,9 @@ fn SetupPage(
                     })}
                 }
                 {choices("Source", heard, now.heard, move |heard| setup.write().heard = heard)}
+                if now.asks_mastering() {
+                    {choices("Master", &MASTERING, now.mastering, move |mastering| setup.write().mastering = mastering)}
+                }
                 if picked && now.heard!=Heard::Master {
                     Line {label:"Selected", span {"data-render-picked":"",style:"max-height:64px;overflow:auto", "{labels}"} }
                 }

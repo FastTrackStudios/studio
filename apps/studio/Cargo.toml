@@ -144,6 +144,7 @@ review-view.workspace = true
 track.workspace = true
 automation-writing.workspace = true
 reference-compare.workspace = true
+mastering-section.workspace = true
 gain-staging.workspace = true
 mixer.workspace = true
 parameters.workspace = true

@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, ChainAction, Layer, Macro, SignalError};
 
 /// Who a chain belongs to. As JSON `{"track": 1}`, `{"input": 1}`,
-/// `{"item": 10}`, `"master"`, `"monitoring"` (what an old slot list's `Chain`
+/// `{"item": 10}`, `"master"`, `"monitoring"`, `"mastering"` (what an old slot list's `Chain`
 /// wrote, so every saved owner reads); in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -47,6 +47,9 @@ pub enum Owner {
     Master,
     /// The monitoring chain: heard, never rendered.
     Monitoring,
+    /// The mastering section: after the master's fader, in an export that
+    /// asks for it and in playback while it's previewed, never in the mix.
+    Mastering,
 }
 
 /// The same owner as `signal` names it (in a preset, in a macro's target).
@@ -58,6 +61,7 @@ impl From<Owner> for signal::Owner {
             Owner::Item(item) => Self::Item(item.0),
             Owner::Master => Self::Master,
             Owner::Monitoring => Self::Monitoring,
+            Owner::Mastering => Self::Mastering,
         }
     }
 }
@@ -70,6 +74,7 @@ impl From<signal::Owner> for Owner {
             signal::Owner::Item(item) => Self::Item(item::ItemId(item)),
             signal::Owner::Master => Self::Master,
             signal::Owner::Monitoring => Self::Monitoring,
+            signal::Owner::Mastering => Self::Mastering,
         }
     }
 }
@@ -342,6 +347,7 @@ pub fn owner_name(owner: Owner) -> String {
         Owner::Item(item) => format!("item {}", item.0),
         Owner::Master => "master".into(),
         Owner::Monitoring => "monitoring".into(),
+        Owner::Mastering => "mastering".into(),
     }
 }
 

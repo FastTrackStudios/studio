@@ -94,14 +94,14 @@
  144 comment
   92 comp
   13 comp-engine
- 266 comping
+ 267 comping
    9 comping-dsp
   30 components
   22 connected-drives
   29 control-surface
    0 cradle-mix
    5 crash-report
- 284 curve
+ 285 curve
    0 daslight
   11 daw-convert
   12 daw-convert-ableton
@@ -157,7 +157,7 @@
    2 editing-conformance
    8 editing-engine
    0 editing-fake
- 178 effect-chains
+ 179 effect-chains
   26 effect-face
   30 effect-library
    1 effect-library-conformance
@@ -228,7 +228,7 @@
   19 input-select
   15 interchange
   13 iroh-carrier
- 264 item
+ 265 item
   69 item-editing
    8 job-board
   36 jobs
@@ -304,6 +304,7 @@
   34 macros
    4 mark-manager
  180 marker
+  28 mastering-section
    3 mcp-client
  141 media
    4 media-bay

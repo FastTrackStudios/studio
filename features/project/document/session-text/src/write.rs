@@ -143,6 +143,7 @@ pub fn chain(chain: Chain) -> String {
         Chain::Item(item) => format!("@item({})", item.0),
         Chain::Master => "@master".into(),
         Chain::Monitoring => "@monitoring".into(),
+        Chain::Mastering => "@mastering".into(),
     }
 }
 

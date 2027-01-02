@@ -85,7 +85,7 @@ impl Detail {
         let id = match self.owner {
             Owner::Track(track) => StripId::Track(track),
             Owner::Master => StripId::MASTER,
-            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring => return None,
+            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring | Owner::Mastering => return None,
         };
         let action = match self.id().as_str() {
             strip::VOLUME => MixerAction::SetVolume { id, gain: value },

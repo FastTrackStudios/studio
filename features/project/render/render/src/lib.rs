@@ -288,6 +288,10 @@ pub struct RenderRequest {
     pub normalize: Normalize,
     #[serde(default)]
     pub naming: Naming,
+    /// With the song's mastering section after the master (`true`), or the
+    /// mix only. For the mix and its versions; a stem has none.
+    #[serde(default)]
+    pub mastering: bool,
 }
 
 /// The song a render is planned against: what [`plan`] reads.
@@ -635,6 +639,9 @@ pub fn check(request: &RenderRequest) -> Result<(), RenderError> {
     {
         return Err(RenderError::TailLevel { db });
     }
+    if request.mastering && !matches!(request.source, Source::Master | Source::Versions { .. }) {
+        return Err(RenderError::NothingToMaster);
+    }
     match request.normalize {
         Normalize::Off => {}
         Normalize::Peak { dbfs } if (-60.0..=0.0).contains(&dbfs) => {}
@@ -852,6 +859,8 @@ pub enum RenderError {
     TooManyVersions { count: usize },
     #[error("each version needs a name of its own, not {name:?}")]
     VersionName { name: String },
+    #[error("mastering goes on the mix: ask for the mix (or its versions), or leave mastering out")]
+    NothingToMaster,
     #[error("{path} finished out of its turn")]
     OutOfTurn { path: String },
 }

@@ -588,7 +588,7 @@ fn written_chain(project: &ProjectState, owner: Owner) -> Option<Result<String, 
         Owner::Track(track) => chain(project, track, instances),
         Owner::Input(track) => input_chain(project, track, instances),
         Owner::Master => master_chain(project, instances),
-        Owner::Item(_) | Owner::Monitoring => None,
+        Owner::Item(_) | Owner::Monitoring | Owner::Mastering => None,
     }
 }
 
@@ -603,7 +603,7 @@ pub(crate) fn unwritten(project: &ProjectState) -> usize {
                 Some(Err(count)) => count,
                 _ => 0,
             },
-            Owner::Item(_) | Owner::Monitoring => {
+            Owner::Item(_) | Owner::Monitoring | Owner::Mastering => {
                 effect_chains::slots::slots_of(&owned.chain.clone().with_running_macros()).map_or(1, |slots| slots.len())
             }
         })
