@@ -29,6 +29,7 @@ pub const MOVES_FROM_DB: f64 = 1.5;
 
 /// Trace tracks' sounds to the master.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TraceSound {
     /// The sounds. A folder is every sound inside it; a mic or sample of a
     /// drum brings the other tracks that play the same drum.

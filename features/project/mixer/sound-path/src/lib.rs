@@ -14,7 +14,7 @@ pub use drum::drum_of;
 use effect_chains::Owner;
 use mixer_view_model::{effect_rides, inserts};
 use project::ProjectState;
-use render::{Bands, LayerTraced, NotAdded, LeftOutWhy, SoundTraced, Step, StepKind, TraceSound, Way};
+use render::{Bands, LayerTraced, LeftOutWhy, NotAdded, SoundTraced, Step, StepKind, TraceSound, Way};
 use routing::{Send, SendId, Tap};
 use signal::Block;
 use track::TrackId;

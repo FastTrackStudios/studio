@@ -39,6 +39,7 @@ pub mod live;
 pub mod measure;
 pub mod pad;
 pub mod ring;
+pub mod sounds;
 mod space;
 pub mod stats;
 
@@ -186,7 +187,8 @@ type Key = (u64, String, u64, u64, u32);
 
 #[derive(Default)]
 struct Cache {
-    kept: BTreeMap<Key, (Arc<Vec<f32>>, u64)>,
+    /// Each with when it was last heard, and what it was played without.
+    kept: BTreeMap<Key, (Arc<Vec<f32>>, u64, Vec<String>)>,
     heard: u64,
     limit: u64,
     evicted: u64,
@@ -194,7 +196,7 @@ struct Cache {
 
 impl Cache {
     fn bytes(&self) -> u64 {
-        self.kept.values().map(|(samples, _)| samples.len() as u64 * 4).sum()
+        self.kept.values().map(|(samples, ..)| samples.len() as u64 * 4).sum()
     }
 
     fn shown(&self) -> ListenCache {
@@ -210,7 +212,7 @@ impl Cache {
     /// Down to the bound: the one heard longest ago goes first.
     fn trim(&mut self) {
         while self.bytes() > self.limit {
-            let Some(oldest) = self.kept.iter().min_by_key(|(_, (_, heard))| *heard).map(|(key, _)| key.clone()) else {
+            let Some(oldest) = self.kept.iter().min_by_key(|(_, (_, heard, _))| *heard).map(|(key, _)| key.clone()) else {
                 break;
             };
             self.kept.remove(&oldest);
@@ -404,6 +406,12 @@ impl RenderEngine {
     /// mix's rate, from the cache when nothing it hears has changed: and
     /// whether it came from there.
     fn heard(&self, hears: &Hears, span: Span, fresh: bool) -> Result<(Arc<Vec<f32>>, bool), ListenError> {
+        self.heard_at_work(hears, span, fresh, &mut Work::start(None, String::new()))
+    }
+
+    /// [`heard`](Self::heard), `work` told as it's rendered and, rendered
+    /// now or before, what it was played without (its `losses`).
+    fn heard_at_work(&self, hears: &Hears, span: Span, fresh: bool, work: &mut Work<'_>) -> Result<(Arc<Vec<f32>>, bool), ListenError> {
         let rate = self.mix.rate();
         let frames = ((span.seconds() * f64::from(rate)) + 0.5) as u64;
         let key: Key = (self.mix.song().key, format!("{hears:?}"), span.from.to_bits(), frames, rate);
@@ -411,8 +419,9 @@ impl RenderEngine {
             let mut inner = self.inner();
             inner.cache.heard += 1;
             let now = inner.cache.heard;
-            if let Some((samples, heard)) = inner.cache.kept.get_mut(&key) {
+            if let Some((samples, heard, losses)) = inner.cache.kept.get_mut(&key) {
                 *heard = now;
+                work.losses.clone_from(losses);
                 return Ok((samples.clone(), true));
             }
         }
@@ -422,12 +431,13 @@ impl RenderEngine {
             .start(hears, span.from, span.to)
             .map_err(|why| ListenError::Failed { why })?;
         let mut samples = Vec::with_capacity(frames as usize * 2);
-        files::pull(&mut *playing, frames, &mut samples, &mut Work::start(None, String::new()))?;
+        files::pull(&mut *playing, frames, &mut samples, work)?;
+        work.losses = files::said(&*playing);
         let samples = Arc::new(samples);
         let mut inner = self.inner();
         inner.cache.heard += 1;
         let now = inner.cache.heard;
-        inner.cache.kept.insert(key, (samples.clone(), now));
+        inner.cache.kept.insert(key, (samples.clone(), now, work.losses.clone()));
         inner.cache.trim();
         Ok((samples, false))
     }
@@ -515,6 +525,26 @@ impl RenderEngine {
             return Err(ListenError::NoSuchTrack { track: sum });
         }
         Ok(mics)
+    }
+
+    /// One of two sounds compared, interleaved stereo at the mix's rate, and
+    /// where in the song it begins. The song is heard as an export of it is.
+    fn sound(&self, sound: &render::Sound, span: Option<Span>, work: &mut Work<'_>) -> Result<(Arc<Vec<f32>>, f64), ListenError> {
+        let rate = self.mix.rate();
+        match sound {
+            render::Sound::File { path, from } => {
+                let samples = self.mix.sound_file(path, rate).map_err(|why| ListenError::Failed { why })?;
+                Ok((Arc::new(samples), *from))
+            }
+            render::Sound::Song => {
+                let whole = render::plan(&render::RenderRequest::default(), self.mix.song().song()).map_err(ListenError::Render)?;
+                let whole = whole.first().ok_or(ListenError::Render(render::RenderError::NothingToRender))?;
+                let span = span.unwrap_or(Span::new(whole.from, whole.to));
+                work.total((span.seconds() * f64::from(rate) + 0.5) as u64);
+                let (samples, _) = self.heard_at_work(&Hears::Master, span, false, work)?;
+                Ok((samples, span.from))
+            }
+        }
     }
 
     /// `point` heard over `span`, cut into a window around each hit.
@@ -610,6 +640,43 @@ impl Listening for RenderEngine {
             });
         }
         self.hits_heard(&request, None).map(|(heard, _)| heard)
+    }
+
+    fn compare_sounds(&self, request: render::CompareSounds) -> Result<render::SoundsCompared, ListenError> {
+        request.check()?;
+        let started = Instant::now();
+        let song = self.mix.song();
+        let mut work = Work::start(self.jobs.as_ref(), "Compare sounds".into());
+        let (a, a_from) = self.sound(&request.a, request.span, &mut work)?;
+        let (b, b_from) = self.sound(&request.b, request.span, &mut work)?;
+        let of_song = [&request.a, &request.b].contains(&&render::Sound::Song);
+        // Two files: the stretch is cut from `a`, and found in `b`.
+        let (a, a_from) = match request.span.filter(|_| !of_song) {
+            Some(span) => sounds::cut(&a, a_from, self.mix.rate(), span).ok_or(ListenError::EmptySpan {
+                from: span.from,
+                to: span.to,
+            })?,
+            None => (a, a_from),
+        };
+        let from = match request.b {
+            render::Sound::Song => sounds::From::B(b_from),
+            render::Sound::File { .. } => sounds::From::A(a_from),
+        };
+        let regions = request.sections.then(|| song.marks.regions());
+        let mut compared = sounds::compared(&a, &b, self.mix.rate(), from, regions);
+        if of_song && self.mix.soloed() {
+            compared.notes.push("something is soloed: the song was heard as soloed".into());
+        }
+        if !of_song && !compared.sections.is_empty() {
+            compared
+                .notes
+                .push("the sections are this song's, with a beginning where its `from` says".into());
+        }
+        compared
+            .notes
+            .extend(work.losses.iter().map(|without| format!("the song played without: {without}")));
+        compared.ms = started.elapsed().as_secs_f64() * 1000.0;
+        Ok(compared)
     }
 
     fn align_mics(&self, request: AlignMics) -> Result<Alignment, ListenError> {

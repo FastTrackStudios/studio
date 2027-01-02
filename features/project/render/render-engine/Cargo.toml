@@ -27,6 +27,8 @@ blake3.workspace = true
 jobs.workspace = true
 # EBU R128 loudness and true peak (ebur128 behind dsp-core's LoudnessMeter).
 dsp-core = { workspace = true, features = ["audio", "loudness"] }
+# A sound's thirds of an octave (the meters' own FFT).
+realfft = "3.0"
 # A file at another rate than the engine's: media's resampler.
 rubato.workspace = true
 audio-files = { path = "../../media/audio-files", default-features = false, features = ["write"] }
