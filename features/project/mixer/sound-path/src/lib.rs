@@ -5,7 +5,7 @@
 //! How loud a strip plays is the engine's to say ([`Strips`]): one rule for
 //! automation, VCAs and pan, wherever it's asked. What an EQ does is the EQ's
 //! own design ([`eq_dsp::stage::curve_db`]). What neither says is named and
-//! left out ([`render::LeftOut`]).
+//! left out ([`render::NotAdded`]).
 
 mod drum;
 
@@ -14,7 +14,7 @@ pub use drum::drum_of;
 use effect_chains::Owner;
 use mixer_view_model::{effect_rides, inserts};
 use project::ProjectState;
-use render::{Bands, LayerTraced, LeftOut, LeftOutWhy, SoundTraced, Step, StepKind, TraceSound, Way};
+use render::{Bands, LayerTraced, LeftOutWhy, NotAdded, SoundTraced, Step, StepKind, TraceSound, Way};
 use routing::{Send, SendId, Tap};
 use signal::Block;
 use track::TrackId;
@@ -106,7 +106,7 @@ fn sounds(song: &ProjectState, asked: &TraceSound) -> Vec<TrackId> {
 struct Going {
     through: Vec<TrackId>,
     steps: Vec<Step>,
-    left_out: Vec<LeftOut>,
+    left_out: Vec<NotAdded>,
 }
 
 struct Walk<'a> {
@@ -218,7 +218,7 @@ impl Walk<'_> {
             return;
         };
         let on = self.name(track);
-        let left = |name: String, block: Option<String>, why| LeftOut {
+        let left = |name: String, block: Option<String>, why| NotAdded {
             track,
             on: on.clone(),
             name,
