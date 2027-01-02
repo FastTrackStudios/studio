@@ -781,16 +781,16 @@ pub fn Shell() -> Element {
     // Every strip's meter, for every view here that shows meters, fed
     // below from `strip_levels` (the app's window feeds its own the same way).
     use_context_provider(mixer_store::Meters::new);
-    if let Some(store) = host.peaks.clone() {
-        use_context_provider(|| timeline_view::Waves {
-            store,
-            version: bench.peaks.into(),
-            media: host.media.clone(),
-        });
-    }
-    if let Some(pictures) = host.item_pictures.clone() {
-        use_context_provider(|| pictures);
-    }
+    use_hook(|| {
+        host.peaks.clone().map(|store| {
+            provide_context(timeline_view::Waves {
+                store,
+                version: bench.peaks.into(),
+                media: host.media.clone(),
+            })
+        })
+    });
+    use_hook(|| host.item_pictures.clone().map(provide_context));
     Renders::count(&bench.renders.root);
     // The shell's ground and ink are the look's: a switch redraws it.
     let (ground, ink) = {
@@ -1196,7 +1196,7 @@ fn VideoPanelHere() -> Element {
 
 /// What the mixer's inserts reach outside it: `open` shows one. What only an
 /// installed Session does is refused on the window's line.
-fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
+fn use_inserts(bench: &Bench, offered: bool, open: Callback<effect_chains::BlockId>) {
     let mut refused = bench.refused;
     let mut away = move || refused.set(Some("Do this in the installed Session: it isn't here yet.".to_owned()));
     let unavailable = use_signal(Vec::new);
@@ -1204,7 +1204,7 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
     let transfer = use_callback(move |()| away());
     let freeze = use_callback(move |_| away());
     let stage = use_callback(move |_| away());
-    use_context_provider(|| mixer_view::InsertsHost {
+    let host = || mixer_view::InsertsHost {
         refused,
         unavailable: unavailable.into(),
         why_not: None,
@@ -1227,7 +1227,8 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
         let_go: None,
         browse: None,
         stage,
-    });
+    };
+    use_hook(|| offered.then(|| provide_context(host())));
 }
 
 #[component]
@@ -1254,18 +1255,18 @@ fn MixerPanelHere() -> Element {
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     // What shows an effect may take room beside the mixer: its strip stays.
     let remote = use_hook(mixer_view::MixerRemote::default);
-    if let Some(open) = bench.host.on_effect {
-        let remote = remote.clone();
-        let shown = use_callback(move |block: effect_chains::BlockId| {
-            let track = match project_signal.peek().effects.block(block.0) {
-                Some((effect_chains::Owner::Track(track), ..)) => Some(track),
-                _ => None,
-            };
-            remote.keep(track);
-            open.call(block);
-        });
-        use_inserts(&bench, shown);
-    }
+    let on_effect = bench.host.on_effect;
+    let keeping = remote.clone();
+    let shown = use_callback(move |block: effect_chains::BlockId| {
+        let Some(open) = on_effect else { return };
+        let track = match project_signal.peek().effects.block(block.0) {
+            Some((effect_chains::Owner::Track(track), ..)) => Some(track),
+            _ => None,
+        };
+        keeping.keep(track);
+        open.call(block);
+    });
+    use_inserts(&bench, on_effect.is_some(), shown);
     // One rack's height for the tracks and the master.
     let inserts_shown = use_signal(Vec::new);
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));

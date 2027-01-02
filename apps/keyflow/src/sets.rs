@@ -229,7 +229,19 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
             }
         }
     });
-    let found = sets.as_ref().map(|desk| Setlists {
+    let projects = use_hook(|| {
+        let folders = sets.as_ref()?.folders.clone();
+        Some(Projects(Rc::new(move |open| folders.project(open))))
+    });
+    let reader = use_hook(|| {
+        Reader(Rc::new(|entry: &Entry| {
+            let entry = entry.clone();
+            let (tell, told) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || tell.send(read(&entry)));
+            Box::pin(async move { told.await.unwrap_or_else(|_| Err("the reading stopped".to_owned())) })
+        }))
+    });
+    let found = projects.map(|projects| Setlists {
         sign_in: None,
         only_here: None,
         home,
@@ -241,18 +253,8 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
         act: Some(act),
         add_chart: Some(add_chart),
         show,
-        projects: use_hook(|| {
-            let folders = desk.folders.clone();
-            Projects(Rc::new(move |open| folders.project(open)))
-        }),
-        read: Some(use_hook(|| {
-            Reader(Rc::new(|entry: &Entry| {
-                let entry = entry.clone();
-                let (tell, told) = futures_channel::oneshot::channel();
-                std::thread::spawn(move || tell.send(read(&entry)));
-                Box::pin(async move { told.await.unwrap_or_else(|_| Err("the reading stopped".to_owned())) })
-            }))
-        })),
+        projects,
+        read: Some(reader),
     });
     use_future({
         let (desk, found) = (sets, found.clone());
