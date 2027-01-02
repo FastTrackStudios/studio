@@ -191,8 +191,8 @@ struct Engine {
     closed: bool,
     /// What of the song loaded it can't play, in words.
     silent: Option<String>,
-    /// The song loaded is heard through its mastering section.
-    mastering: bool,
+    /// The song that's heard through its mastering section, loaded or not yet.
+    mastering: Option<SongOf>,
     /// Why it didn't open.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser opens it"))]
     failed: Option<String>,
@@ -290,6 +290,14 @@ impl Engine {
         }
     }
 
+    /// `song` is loaded: whether it starts through its mastering section.
+    /// Another than was asked for starts as its mix, and ends the asking.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser loads it"))]
+    fn starts_mastered(&mut self, song: &SongOf) -> bool {
+        self.mastering.take_if(|asked| asked != song);
+        self.mastering.is_some()
+    }
+
     /// Whether the session of `song` is on its way, or being loaded.
     fn comes(&self, song: Option<&SongOf>) -> bool {
         #[cfg(target_arch = "wasm32")]
@@ -372,31 +380,30 @@ impl EnginePlayer {
         })
     }
 
-    /// The song through its mastering section, or the mix: the one song
-    /// loaded, until another is. Nothing before the engine is open.
+    /// `song` through its mastering section, or its mix: until another is
+    /// loaded. Said before it's loaded, it's so from its first sound.
     #[cfg(feature = "session-pages")]
-    pub fn hear_mastering(&self, on: bool) {
-        self.engine.borrow_mut().mastering = on;
+    pub fn hear_mastering(&self, song: &SongOf, on: bool) {
+        let mut engine = self.engine.borrow_mut();
+        engine.mastering = on.then(|| song.clone());
         #[cfg(target_arch = "wasm32")]
-        if let Some(js) = self.engine.borrow().js.clone() {
-            wasm_bindgen_futures::spawn_local(async move {
-                if let Err(why) = web::mastering(&js, on).await {
-                    web_sys::console::warn_1(&format!("mastering: {why}").into());
-                }
-            });
+        if let (Some(js), Some(loaded)) = (engine.js.clone(), &engine.loaded) {
+            let on = engine.mastering.as_ref() == Some(loaded);
+            wasm_bindgen_futures::spawn_local(web::mastering(js, on));
         }
     }
 
-    /// Whether it's heard so, and how much louder the section makes the
-    /// song, dB (to a tenth), while it is.
+    /// Whether `song` is heard so, and how much louder the section makes it,
+    /// dB (to a tenth), while it is.
     #[cfg(feature = "session-pages")]
-    pub fn mastering(&self) -> (bool, Option<f64>) {
+    pub fn mastering(&self, song: &SongOf) -> (bool, Option<f64>) {
         let engine = self.engine.borrow();
+        let on = engine.mastering.as_ref() == Some(song);
         #[cfg(target_arch = "wasm32")]
-        let louder = engine.js.as_ref().filter(|_| engine.mastering).and_then(web::mastering_louder_db);
+        let louder = engine.js.as_ref().filter(|_| on && engine.loaded.as_ref() == Some(song)).and_then(web::mastering_louder_db);
         #[cfg(not(target_arch = "wasm32"))]
         let louder = None::<f64>;
-        (engine.mastering, louder.map(|db| (db * 10.0).round() / 10.0))
+        (on, louder.map(|db| (db * 10.0).round() / 10.0))
     }
 
     /// Each strip's meter as the engine last said it; none before it's open.
@@ -634,6 +641,9 @@ impl ShowPlayer for EnginePlayer {
         let was = self.clock.position().song;
         self.clock.renumbered(to);
         let mut engine = self.engine.borrow_mut();
+        if engine.mastering.is_some() && engine.mastering == was {
+            engine.mastering = self.clock.position().song;
+        }
         // The session it holds is that song's still.
         if engine.loaded.is_some() && engine.loaded == was {
             engine.loaded = self.clock.position().song;
@@ -997,10 +1007,12 @@ mod web {
     }
 
     /// The song through its mastering section, or the mix.
-    pub async fn mastering(js: &JsValue, on: bool) -> Result<JsValue, String> {
+    pub async fn mastering(js: JsValue, on: bool) {
         let command = Object::new();
         set(&command, "mastering", &on.into());
-        ask(js, "command", &[command.into()]).await
+        if let Err(why) = ask(&js, "command", &[command.into()]).await {
+            web_sys::console::warn_1(&format!("mastering: {why}").into());
+        }
     }
 
     /// As the engine's last report says it.
@@ -1050,7 +1062,6 @@ mod web {
     /// so when it isn't here yet: looked for again ([`super::Engine::looks_again`]).
     async fn loaded(player: &EnginePlayer, js: &JsValue, song: &SongOf) -> bool {
         // The song before is over, however long this one takes to come.
-        player.engine.borrow_mut().mastering = false;
         if player.engine.borrow_mut().loaded.take().is_some() {
             let _ = ask(js, "stop", &[]).await;
         }
@@ -1093,14 +1104,17 @@ mod web {
             return true;
         }
         said("open");
-        let inputs = {
+        let (inputs, mastered) = {
             let mut engine = player.engine.borrow_mut();
             (engine.loaded, engine.said) = (Some(song.clone()), heard_as);
             engine.silent = silent;
             // Where the set has it says all that was asked meanwhile.
             engine.queued.clear();
-            engine.inputs.clone()
+            (engine.inputs.clone(), engine.starts_mastered(song))
         };
+        if mastered {
+            mastering(js.clone(), true).await;
+        }
         inputs.iter().for_each(|action| act(js, action));
         let _ = metronome(js, wanted.guide).await;
         let _ = ask(js, "seek", &[from.into()]).await;
@@ -1200,6 +1214,18 @@ mod tests {
             setlist: "sunday-morning".into(),
             song: n,
         }
+    }
+
+    #[test]
+    fn a_song_asked_for_mastered_before_it_plays_starts_so_and_another_as_its_mix() {
+        let mut engine = Engine {
+            mastering: Some(song(1)),
+            ..Engine::default()
+        };
+        assert!(engine.starts_mastered(&song(1)), "asked before the first Play");
+        assert!(engine.starts_mastered(&song(1)), "loaded again, it's as it was");
+        assert!(!engine.starts_mastered(&song(2)), "another starts as its mix");
+        assert!(!engine.starts_mastered(&song(1)), "and so does it, come back to");
     }
 
     /// The made-up library as a page opens it: its sets listed, its songs'

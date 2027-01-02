@@ -427,7 +427,7 @@ async function run() {
     check(`${tag}: and is heard with the section`, (await until(`${section} === "true"`, 5000)) === true, String(await js(section)));
     // How much it changes the loudness is measured by the engine as it plays.
     // Pressed as by a person: a browser opens no sound otherwise.
-    const play = label === "desktop" ? "[data-title-transport] button:nth-of-type(2)" : "[data-touch=play]";
+    const play = label === "desktop" ? "[data-title-button=play]" : "[data-touch=play]";
     const playing = label === "desktop" ? `document.querySelector("[data-title-transport]")?.dataset.titleTransport === "playing"` : `document.querySelector("${play}")?.getAttribute("aria-label") === "Pause"`;
     if (!(await js(playing))) await page("Runtime.evaluate", { expression: `document.querySelector("${play}")?.click()`, userGesture: true });
     check(`${tag}: it plays`, (await until(playing, 5000)) === true);
@@ -436,7 +436,7 @@ async function run() {
     await shot(`${app.name}-${label}-mastering`);
     await js(`${hear}?.click()`);
     check(`${tag}: and without it again`, (await until(`${section} === "false"`, 5000)) === true);
-    if (await js(playing)) await press(label === "desktop" ? "[data-title-transport] button:nth-of-type(3)" : play);
+    if (await js(playing)) await press(label === "desktop" ? "[data-title-button=stop]" : play);
     await press("[data-touch=shut], [data-touch=sheet-close]");
     check(`${tag}: and is put away`, (await until(`!document.querySelector("[data-touch-mastering]")`, 3000)) === true);
     await mode("control");

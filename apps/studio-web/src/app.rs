@@ -947,11 +947,13 @@ pub fn Studio(ready: Ready) -> Element {
     let mastering: crate::session_view::Mastering = use_hook(|| {
         let players = players.clone();
         Rc::new(move |said: Option<bool>| {
-            let Some(engine) = players.engine() else { return (false, None) };
+            let here = at.peek();
+            let (Some(engine), Some(id)) = (players.engine(), library::setlist_of(&here.stack)) else { return (false, None) };
+            let song = SongOf { setlist: id.0, song: here.song };
             if let Some(on) = said {
-                engine.hear_mastering(on);
+                engine.hear_mastering(&song, on);
             }
-            engine.mastering()
+            engine.mastering(&song)
         })
     });
     let on_does = {
