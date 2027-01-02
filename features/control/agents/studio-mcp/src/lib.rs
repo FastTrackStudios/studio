@@ -243,6 +243,8 @@ pub const SETS: &[Set] = &[
             "effects.set_block_wet",
             "effects.set_block_parameter",
             "effect_settings.set_effect_settings",
+            "effect_settings.key_from",
+            "effect_settings.release_key",
             "plugin_query.list_effects",
             "plugin_query.list_effect_parameters",
             "plugin_query.describe_effect",

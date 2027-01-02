@@ -60,6 +60,8 @@ tracing.workspace = true
 curve.workspace = true
 parameters.workspace = true
 mixer-view-model.workspace = true
+# A track deleted lets go of the effects it keyed.
+effect-keying.workspace = true
 project.workspace = true
 track.workspace = true
 item.workspace = true
