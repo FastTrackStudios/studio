@@ -253,6 +253,7 @@ fn render_points_and_render_mix_are_checked() {
     assert_eq!(LISTEN_FORMAT, Format::default());
     let mut mix = RenderMix {
         request: RenderRequest::default(),
+        change: Vec::new(),
         bypass_signal: true,
         exact: true,
         full: false,
@@ -414,6 +415,7 @@ fn over(range: crate::Range) -> ListenAction {
     };
     ListenAction::StartRender(RenderMix {
         request,
+        change: Vec::new(),
         bypass_signal: false,
         exact: true,
         full: false,

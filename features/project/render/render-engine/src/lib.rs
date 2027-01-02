@@ -239,7 +239,36 @@ pub struct RenderEngine {
     renders: Arc<Mutex<live::Renders>>,
 }
 
+/// What renders of a copy with trial changes share with the song's own:
+/// one list of renders (one at a time, each read by its number) and its jobs.
+#[derive(Clone)]
+pub struct Trials {
+    jobs: Option<JobsRef>,
+    renders: Arc<Mutex<live::Renders>>,
+}
+
+impl Trials {
+    /// Rendering through `mix`, a copy of the song: nothing it hears is kept.
+    #[must_use]
+    pub fn on(&self, mix: Arc<dyn Mixdown>) -> RenderEngine {
+        RenderEngine {
+            jobs: self.jobs.clone(),
+            renders: self.renders.clone(),
+            ..RenderEngine::new(mix)
+        }
+    }
+}
+
 impl RenderEngine {
+    /// For renders of copies of its song, listed among its own.
+    #[must_use]
+    pub fn trials(&self) -> Trials {
+        Trials {
+            jobs: self.jobs.clone(),
+            renders: self.renders.clone(),
+        }
+    }
+
     /// Rendering through `mix`.
     pub fn new(mix: Arc<dyn Mixdown>) -> RenderEngine {
         RenderEngine {

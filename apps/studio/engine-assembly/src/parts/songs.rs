@@ -214,6 +214,9 @@ impl Engine {
                 name: action.name().to_string(),
             }));
         }
+        if let Some(answer) = self.listen_to_trial(&self.song_mixdown(doc, folder), &listen) {
+            return answer.map(Some).map_err(Refusal::Listen);
+        }
         let listening = {
             let mut songs = self.song_listening.lock().unwrap_or_else(PoisonError::into_inner);
             songs.retain(|_, (held, _)| held.folder().is_some());

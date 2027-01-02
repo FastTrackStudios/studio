@@ -51,5 +51,6 @@ pub(crate) mod show_recording;
 pub(crate) mod songs;
 pub(crate) mod standby;
 pub(crate) mod transport;
+pub(crate) mod trial;
 pub(crate) mod video;
 pub(crate) mod writing;

@@ -13,6 +13,8 @@ use actions::{ActionError, Refusal};
 use render::{BounceRequest, BounceSongs, Mixdown as _};
 use render_engine::bounce::{Loaded, SongToBounce};
 
+use crate::mixdown::SongAsItWas;
+
 /// A song found: its title, and its folder or why it has none here.
 type Found = (String, Result<PathBuf, String>, Option<setlist::Part>);
 
@@ -30,8 +32,14 @@ impl Engine {
             }
             None => self.bounce_folder(&songs, set.as_deref()),
         };
-        let songs = songs.into_iter().map(|found| self.song_to_bounce(found, &request)).collect();
-        self.bounces.start(songs, request, folder).map_err(Refusal::Listen)
+        let versions = request.each_version();
+        let are_several = songs.len() > 1;
+        let mut each = Vec::new();
+        for (n, found) in songs.into_iter().enumerate() {
+            let place = are_several.then_some(n + 1);
+            each.extend(self.versions_to_bounce(found, place, &versions, &request)?);
+        }
+        self.bounces.start(each, request, folder).map_err(Refusal::Listen)
     }
 
     /// The songs asked for, in order, and the name of the set they're of.
@@ -84,67 +92,87 @@ impl Engine {
         }
     }
 
-    /// One song, read when its turn comes; the open one, and one being edited
-    /// beside it, as it is now: what's done next, or going on to another
-    /// song (a set playing on), doesn't change it.
-    fn song_to_bounce(&self, (title, found, part): Found, request: &BounceRequest) -> SongToBounce {
-        let load = self.album_loader(found, part);
-        let named = request.stems.then(|| request.buses.clone());
-        SongToBounce {
-            title,
-            load: Box::new(move || {
-                let mut song = load()?;
-                song.master_for_album(&setlist::AlbumTrack::default())?;
-                let state = &song.state;
-                let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
-                let buses = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
-                Ok(Loaded {
-                    revision: Some(song.at.revision),
-                    edited_since: song.at.edited_since,
-                    mix: Arc::new(song),
-                    span: part.map(|part| render::Span::new(part.start, part.end)),
-                    buses: buses.tracks,
-                    missing: buses.missing,
-                    shared: buses.shared,
-                })
-            }),
+    /// One song in each of its versions: read when its turn comes; the open
+    /// one, one being edited beside it, and any that trial changes are made
+    /// to, as it is now: what's done next, or going on to another song (a
+    /// set playing on), doesn't change it.
+    fn versions_to_bounce(
+        &self,
+        (title, found, part): Found,
+        place: Option<usize>,
+        versions: &[render::BounceVersion],
+        request: &BounceRequest,
+    ) -> Result<Vec<SongToBounce>, Refusal> {
+        let mut now = self.as_it_is_now(&found);
+        let is_tried = versions.iter().any(|version| !version.change.is_empty());
+        if now.is_none()
+            && is_tried
+            && let Ok(folder) = &found
+        {
+            now = Some(self.mixdown.song_in(folder).map_err(|why| not_made(&title, why))?);
         }
+        let each = versions.iter().map(|version| {
+            let mut now = now.clone();
+            if let Some(song) = &mut now {
+                song.state = self.tried_on(&song.state, version.change.clone()).map_err(|why| {
+                    let of = if version.name.is_empty() { &title } else { &version.name };
+                    not_made(of, why)
+                })?;
+            }
+            let load = self.loader(now, found.clone(), part);
+            Ok(SongToBounce {
+                title: title.clone(),
+                place,
+                version: version.clone(),
+                load: to_load(load, part, request),
+            })
+        });
+        each.collect()
     }
 
     fn album_loader(
         &self,
         found: Result<PathBuf, String>,
         part: Option<setlist::Part>,
-    ) -> impl FnOnce() -> Result<crate::mixdown::SongAsItWas, String> + Send + use<> {
-        let mixdown = Arc::clone(&self.mixdown);
-        // A song with no session yet is its media's folder.
-        let is_open = |folder: &Path| match self.session.folder() {
-            Some(open) => crate::parts::songs::same(&open, folder),
-            None => Path::new(&mixdown.song().folder) == folder,
-        };
-        // Still the one open once it's read, not one opened meanwhile.
-        let now = found
-            .as_ref()
-            .ok()
-            .filter(|folder| is_open(folder))
-            .map(|_| mixdown.as_it_is())
-            .filter(|_| found.as_ref().is_ok_and(|folder| is_open(folder)))
-            .or_else(|| {
-                // Edited while another is open (a call's `song`): in memory
-                // already, so taken now too. Not read: asked again, and why
-                // said, when its turn comes.
-                let folder = found.as_ref().ok()?;
-                let is_edited = self
-                    .session
-                    .songs_edited()
-                    .iter()
-                    .any(|edited| crate::parts::songs::same(edited, folder));
-                is_edited.then(|| mixdown.song_in(folder).ok()).flatten()
-            });
+    ) -> impl FnOnce() -> Result<SongAsItWas, String> + Send + use<> {
+        self.loader(self.as_it_is_now(&found), found, part)
+    }
 
+    /// The song found, when it's held in memory: open, or edited while
+    /// another is (a call's `song`).
+    fn as_it_is_now(&self, found: &Result<PathBuf, String>) -> Option<SongAsItWas> {
+        let folder = found.as_ref().ok()?;
+        // A song with no session yet is its media's folder.
+        let is_open = || match self.session.folder() {
+            Some(open) => crate::parts::songs::same(&open, folder),
+            None => Path::new(&self.mixdown.song().folder) == folder,
+        };
+        if is_open() {
+            let open = self.mixdown.as_it_is();
+            // Still the one open once it's read, not one opened meanwhile.
+            if is_open() {
+                return Some(open);
+            }
+        }
+        // Not read now: asked again, and why said, when its turn comes.
+        let is_edited = self
+            .session
+            .songs_edited()
+            .iter()
+            .any(|edited| crate::parts::songs::same(edited, folder));
+        is_edited.then(|| self.mixdown.song_in(folder).ok()).flatten()
+    }
+
+    fn loader(
+        &self,
+        now: Option<SongAsItWas>,
+        found: Result<PathBuf, String>,
+        part: Option<setlist::Part>,
+    ) -> impl FnOnce() -> Result<SongAsItWas, String> + Send + use<> {
+        let mixdown = Arc::clone(&self.mixdown);
         move || {
             let song = match now {
-                Some(open) => open,
+                Some(now) => now,
                 None => mixdown.song_in(&found?)?,
             };
             Ok(song.whole_mix(part.map(|p| p.end)))
@@ -284,6 +312,37 @@ impl Engine {
         }
         Ok(self.album.read())
     }
+}
+
+fn not_made(what: &str, why: String) -> Refusal {
+    Refusal::Listen(render::ListenError::Failed {
+        why: format!("{what}: {why}"),
+    })
+}
+
+/// The song `read` gives, its buses found, as a bounce plays it.
+fn to_load(
+    read: impl FnOnce() -> Result<SongAsItWas, String> + Send + 'static,
+    part: Option<setlist::Part>,
+    request: &BounceRequest,
+) -> render_engine::bounce::Load {
+    let named = request.stems.then(|| request.buses.clone());
+    Box::new(move || {
+        let mut song = read()?;
+        song.master_for_album(&setlist::AlbumTrack::default())?;
+        let state = &song.state;
+        let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
+        let buses = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
+        Ok(Loaded {
+            revision: Some(song.at.revision),
+            edited_since: song.at.edited_since,
+            mix: Arc::new(song),
+            span: part.map(|part| render::Span::new(part.start, part.end)),
+            buses: buses.tracks,
+            missing: buses.missing,
+            shared: buses.shared,
+        })
+    })
 }
 
 /// Reading a session can create a history database, WAL and host lock.

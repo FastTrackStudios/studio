@@ -277,6 +277,7 @@ pub(super) fn render_service(song: &Song, source: render::Source) -> Vec<Vec<f32
                 },
                 ..render::RenderRequest::default()
             },
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

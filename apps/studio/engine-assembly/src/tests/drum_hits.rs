@@ -143,5 +143,5 @@ fn a_change_to_a_drum_is_tried_and_both_are_read() {
         json!({"action": "listen.listen_hits", "sum": 1, "of": {}, "change": [{"action": "track.rename_track", "id": 2, "name": "x"}]}),
     )
     .unwrap_err();
-    assert!(refused.to_string().contains("cannot compare"), "{refused}");
+    assert!(refused.to_string().contains("tried on a copy"), "{refused}");
 }

@@ -20,6 +20,12 @@ fn song(title: &str) -> SongToBounce {
     song_marked(title, Marks::default())
 }
 
+/// A set's `songs`, each with its place in it.
+fn set(songs: impl IntoIterator<Item = SongToBounce>) -> Vec<SongToBounce> {
+    let places = songs.into_iter().zip(1..);
+    places.map(|(song, n)| SongToBounce { place: Some(n), ..song }).collect()
+}
+
 /// [`song`] with these markers and regions.
 fn song_marked(title: &str, marks: Marks) -> SongToBounce {
     let mix = Tones::new(
@@ -33,6 +39,8 @@ fn song_marked(title: &str, marks: Marks) -> SongToBounce {
     );
     SongToBounce {
         title: title.into(),
+        place: None,
+        version: render::BounceVersion::default(),
         load: Box::new(move || {
             Ok(Loaded {
                 mix: mix as Arc<dyn Mixdown>,
@@ -124,6 +132,8 @@ fn a_set_is_numbered_in_order_and_a_song_that_cant_be_played_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let bounces = bounces();
     let gone = SongToBounce {
+        place: None,
+        version: render::BounceVersion::default(),
         title: "Two".into(),
         load: Box::new(|| Err("its session isn't here".into())),
     };
@@ -134,7 +144,7 @@ fn a_set_is_numbered_in_order_and_a_song_that_cant_be_played_is_named() {
         ..BounceRequest::default()
     };
     bounces
-        .start(vec![song("One"), gone, song("Three")], request, dir.path().to_path_buf())
+        .start(set([song("One"), gone, song("Three")]), request, dir.path().to_path_buf())
         .unwrap();
     bounces.wait();
     let report = bounces.read(None).unwrap();
@@ -223,6 +233,8 @@ fn a_drive_that_goes_during_a_set_is_said_and_not_made_again() {
     let (from, to) = (drive.clone(), away.clone());
     let two = song("Two");
     let unplugged = SongToBounce {
+        place: None,
+        version: render::BounceVersion::default(),
         title: "Two".into(),
         load: Box::new(move || {
             std::fs::rename(from, to).unwrap();
@@ -233,7 +245,7 @@ fn a_drive_that_goes_during_a_set_is_said_and_not_made_again() {
     let folder = drive.join("Mixes");
     let request = BounceRequest { stems: false, ..asked() };
     bounces
-        .start(vec![song("One"), unplugged, song("Three")], request, folder.clone())
+        .start(set([song("One"), unplugged, song("Three")]), request, folder.clone())
         .unwrap();
     bounces.wait();
     let report = bounces.read(None).unwrap();

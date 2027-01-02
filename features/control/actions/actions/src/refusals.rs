@@ -782,7 +782,7 @@ reasons! {
         NotFound: NoSuchMark NoSuchTrack;
         Conflict: NoTimeSelection OverMedia NoRegions NoTracks NotRendering;
         Refused: SampleRate FormatSample TailTooLong TailLevel Target EmptyName FolderOutside EmptyRange NothingToRender
-            OutOfTurn;
+            OutOfTurn TooManyVersions VersionName;
         Busy(5000): Busy;
     }
     ActionError {

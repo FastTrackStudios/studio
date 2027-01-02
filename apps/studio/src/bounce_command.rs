@@ -17,8 +17,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{connect, exit, surface, which};
 
-const USAGE: &str = "\
-session bounce [song]... [options]
+const USAGE: &str = r#"session bounce [song]... [options]
 
   no song named          the song that's open
   --set [name]           every song of a setlist (the one being played)
@@ -30,8 +29,14 @@ session bounce [song]... [options]
   --rate <hz>            else the project's own
   --tail <seconds>       the longest it rings out (10)
   --to <folder>          else Renders beside the song
+  --change <json>        edits tried on a copy, which is what's exported; the
+                         song keeps none of them: a list of actions, or @file
+                         [{"action":"effects.bypass_block","owner":"master",
+                           "layer":"Main","block":"7","bypass":true}]
+  --versions <json>      several versions of each song, 16 at most, each its
+                         own file: [{"name":"Loud","change":[...]}], or @file
   --json                 the report as JSON
-  --socket, --session    which app, as `session do`";
+  --socket, --session    which app, as `session do`"#;
 
 /// How often its report is read.
 const EVERY: Duration = Duration::from_millis(500);
@@ -43,6 +48,16 @@ struct Ask {
     json: bool,
     /// Which app: passed on.
     app: Vec<String>,
+}
+
+/// `text` as what `option` takes, or what the file it names holds (`@file`).
+fn read_json<T: serde::de::DeserializeOwned>(option: &str, text: &str, here: &std::path::Path) -> Result<T, String> {
+    let wrong = |why: String| format!("{option}: {why}");
+    let held = match text.strip_prefix('@') {
+        Some(file) => std::fs::read_to_string(here.join(file)).map_err(|why| wrong(format!("{file}: {why}")))?,
+        None => text.to_owned(),
+    };
+    serde_json::from_str(&held).map_err(|why| wrong(why.to_string()))
 }
 
 fn parse(args: &[String], here: &std::path::Path) -> Result<Ask, String> {
@@ -75,6 +90,8 @@ fn parse(args: &[String], here: &std::path::Path) -> Result<Ask, String> {
                 request.tail_ms = (seconds.max(0.0) * 1000.0) as u32;
             }
             "--to" => request.folder = Some(here.join(value()?).to_string_lossy().into_owned()),
+            "--change" => request.change = read_json(word, value()?, here)?,
+            "--versions" => request.versions = read_json(word, value()?, here)?,
             "--json" => ask.json = true,
             "--socket" | "--session" => ask.app.extend([word.clone(), value()?.clone()]),
             flag if flag.starts_with("--") => return Err(format!("{flag}?\n\n{USAGE}")),
@@ -101,7 +118,8 @@ fn table(report: &BounceReport) -> String {
     for song in &report.songs {
         for file in &song.files {
             let what = match &file.holds {
-                Holds::Mix => song.title.clone(),
+                Holds::Mix if song.version.is_empty() => song.title.clone(),
+                Holds::Mix => format!("{} ({})", song.title, song.version),
                 Holds::Stem { bus } => format!("  {bus}"),
             };
             lines.push(format!(
@@ -219,6 +237,20 @@ mod tests {
             (two.mix, two.buses, two.tail_ms),
             (false, vec!["Drums".to_owned(), "Vox".to_owned()], 2_500)
         );
+    }
+
+    #[test]
+    fn trial_changes_are_read_as_json_or_from_a_file() {
+        let edit = r#"[{"action":"mixer.set_volume","id":"master","gain":0.5}]"#;
+        let one = asked(&["--change", edit]).unwrap();
+        assert_eq!((one.change.len(), one.change[0].name.as_str()), (1, "mixer.set_volume"));
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("versions.json");
+        std::fs::write(&file, format!(r#"[{{"name":"As it is"}},{{"name":"Quiet","change":{edit}}}]"#)).unwrap();
+        let two = asked(&["--versions", &format!("@{}", file.display())]).unwrap();
+        assert_eq!(two.versions.iter().map(|version| version.change.len()).collect::<Vec<_>>(), [0, 1]);
+        assert!(asked(&["--versions", r#"[{"change":[]}]"#]).is_err(), "no name");
+        assert!(asked(&["--change", "louder"]).is_err());
     }
 
     #[test]

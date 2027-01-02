@@ -542,9 +542,10 @@ pub(crate) fn unwritten(folder: &Path, why: ListenError) -> ListenError {
     }
 }
 
-/// Whether a file can be made in `folder`, found out by making one.
-fn takes_files(folder: &Path) -> std::io::Result<()> {
-    let trial = folder.join(format!(".render-{}", std::process::id()));
+/// Whether a file can be made in `folder`, found out by making one. Its name
+/// is this thread's own: several renders may be looking at once.
+pub(crate) fn takes_files(folder: &Path) -> std::io::Result<()> {
+    let trial = folder.join(format!(".render-{}-{:?}", std::process::id(), std::thread::current().id()));
     std::fs::File::create(&trial)?;
     std::fs::remove_file(trial)
 }

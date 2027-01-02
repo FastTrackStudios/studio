@@ -205,6 +205,7 @@ fn a_song_not_open_is_edited_undone_and_saved_while_another_plays() {
         by: session::Author::LOCAL,
         action: actions::Action::Listen(render::ListenAction::RenderMix(render::RenderMix {
             request: render::RenderRequest::default(),
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

@@ -43,6 +43,7 @@ fn report(files: Vec<FileReport>) -> RenderReport {
         id: 1,
         request: RenderMix {
             request: RenderRequest::default(),
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

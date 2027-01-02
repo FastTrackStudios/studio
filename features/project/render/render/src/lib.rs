@@ -848,6 +848,10 @@ pub enum RenderError {
     NotRendering,
     #[error("nothing to render")]
     NothingToRender,
+    #[error("an export makes at most {} versions, not {count}", MOST_VERSIONS)]
+    TooManyVersions { count: usize },
+    #[error("each version needs a name of its own, not {name:?}")]
+    VersionName { name: String },
     #[error("{path} finished out of its turn")]
     OutOfTurn { path: String },
 }
