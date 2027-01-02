@@ -20,7 +20,7 @@ If the best delay is at the edge of `max_ms`, widen it once. A room microphone i
 
 ## even
 
-`edit.set_up_kit` with group 1 and the kit's folder makes the microphones one group, `edit.detect` finds the hits, `edit_read.events` lists them. `edit.level` brings each stroke towards its own drum's middle. Start at a small `range_db`; ghost notes and accents are the playing, not a fault.
+`edit.set_up_kit` with group 1 and the kit's folder makes the microphones one group, `edit.detect` finds the hits, `edit_read.events` lists them. `edit.level` brings each stroke towards its own drum's middle. Start at a small `range_db`; ghost notes and accents are the playing, not a fault. Where samples play on the hits, `edit.set_strength` does the same for them: `{change: {even: {percent: 50}}}` over a fill, or one hit `{ids, change: {by: {velocity: 10}}}`.
 
 Leave the step out where there is nothing to even: a programmed kit, or one already edited.
 

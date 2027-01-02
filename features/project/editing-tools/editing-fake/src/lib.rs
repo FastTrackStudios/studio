@@ -58,6 +58,13 @@ impl Editor for DocumentEditor {
                     vec![EditingAction::RenameEvents { id: group.id, renames }]
                 }
             }
+            EditRequest::SetStrength {
+                ids,
+                place,
+                classes,
+                change,
+                ..
+            } => return editing::strength::set(&song, group, ids, place, classes, *change),
             EditRequest::MarkKinds { .. } => editing::service::kinds_marked(&song, group),
             _ => return Err(not_heard()),
         };

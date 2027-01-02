@@ -49,6 +49,7 @@ pub mod scope;
 pub mod service;
 pub mod settings;
 pub mod standing;
+pub mod strength;
 
 #[cfg(test)]
 mod tests;
@@ -78,6 +79,7 @@ pub use scope::{Scope, ScopeError, Span};
 pub use service::{EditAnswer, Editor, Section, Song};
 pub use settings::{DetectPatch, DetectSettings, Fills, Method, Patch, PlanStep, STRAIGHT, Settings, Target, Trust, Where};
 pub use standing::{MovedClip, MovedClips, MovedRun};
+pub use strength::StrengthChange;
 
 /// The `daw.edit` wire's version: a provider declares it, a host asks for
 /// `^0.3` (`daw-edit/src/lib.rs` at `6985ad98f`).
@@ -895,6 +897,8 @@ pub enum EditingError {
     BadNote { note: u8 },
     #[error("a confidence of {confidence} isn't between 0 and 1")]
     BadConfidence { confidence: f64 },
+    #[error("a strength of {velocity} isn't between 1 and 127")]
+    BadStrength { velocity: u8 },
 }
 
 fn check_time(at: f64) -> Result<(), EditingError> {
@@ -902,6 +906,14 @@ fn check_time(at: f64) -> Result<(), EditingError> {
         Ok(())
     } else {
         Err(EditingError::NotATime { at })
+    }
+}
+
+pub(crate) fn check_velocity(velocity: u8) -> Result<(), EditingError> {
+    if (1..=127).contains(&velocity) {
+        Ok(())
+    } else {
+        Err(EditingError::BadStrength { velocity })
     }
 }
 
@@ -1250,6 +1262,9 @@ impl Editing {
                 next.move_event(*id, event, to)?;
             }
             EditingAction::MarkEvents { id, ids, mark } => {
+                if let Some(velocity) = mark.velocity {
+                    check_velocity(velocity)?;
+                }
                 let group = next.group_mut(*id)?;
                 if let Some(ride) = &mark.ride {
                     if ids.contains(&ride.leader) {
@@ -1277,6 +1292,12 @@ impl Editing {
                     set_flag(&mut e.flags, Flag::Bleed, mark.bleed);
                     if let Some(note) = &mark.note {
                         e.note.clone_from(note);
+                    }
+                    if mark.measured {
+                        e.velocity = None;
+                    }
+                    if mark.velocity.is_some() {
+                        e.velocity = mark.velocity;
                     }
                     if mark.no_ride {
                         e.ride = None;

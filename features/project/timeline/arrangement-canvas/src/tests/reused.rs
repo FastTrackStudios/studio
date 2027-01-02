@@ -62,6 +62,7 @@ fn hits(at: &[f64]) -> Vec<Hit> {
             unsure: false,
             selected: None,
             ghost: false,
+            strength: None,
         })
         .collect()
 }

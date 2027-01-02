@@ -258,6 +258,7 @@ pub(super) mod drawn {
         click(&mut window, "[data-quantise-strength=75]", 300.0);
         click(&mut window, "[data-quantise-crossfade=10]", 350.0);
         assert!(window.find("[data-quantise-apply]").is_some());
+        assert!(window.find("[data-even-strength=50]").is_some() && window.find("[data-measured-strength]").is_some());
         picture(&mut window, "crossfade.png");
         let now = window.in_runtime(|| (*settings.peek(), picked.peek().clone()));
         let asked = Quantize {

@@ -178,6 +178,52 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
     click(&mut window, &row("nothing", "Remove marker"), at);
     until(&mut window, "taken out", &|window| listed(window, 0));
     assert_eq!(event("nothing"), None);
+
+    // A flag dragged down plays its sample softer, and the marker stays
+    // where it is; two presses have it as it was played.
+    let on = event("late").unwrap();
+    let flag = |down: f64| place(&format!("t={},track=Kick In,down={down}", on.at));
+    let press = |clicks| PointerInput::Press {
+        at: flag(0.05),
+        held: Held::NONE,
+        button: Button::Left,
+        clicks,
+    };
+    let moved = |down| PointerInput::Move {
+        to: flag(down),
+        held: Held::NONE,
+    };
+    let release = || PointerInput::Release {
+        at: None,
+        held: Held::NONE,
+    };
+    window.in_runtime(|| screen.run_named("command.toggle_no_hit_markers"));
+    let mut at = until(&mut window, "the list away", &|window| !listed(window, 0));
+    for input in [press(1), moved(0.3), moved(0.6)] {
+        at += 20.0;
+        step(&mut window, &screen, input, at);
+    }
+    window.settle(at + 1.0);
+    picture(&mut window, "softer-as-dragged.png");
+    let words = window.tree().snapshot();
+    let (_, said) = words.split_once("Strength ").expect("said beside the pointer");
+    let numbers = said.split(|c: char| !c.is_ascii_digit()).filter(|part| !part.is_empty());
+    let [was, now]: [u8; 2] = std::array::from_fn({
+        let mut numbers = numbers.map(|number| number.parse().expect("a strength"));
+        move |_| numbers.next().expect("as it was and as it gets")
+    });
+    step(&mut window, &screen, release(), at + 20.0);
+    let set = || event("late").unwrap().velocity;
+    until(&mut window, "softer", &|_| set().is_some());
+    assert!(now < was && set() == Some(now), "{was} to {now}, {:?}", set());
+    assert_eq!(event("late").unwrap().at, on.at, "no move in time");
+    picture(&mut window, "softer.png");
+    undo(&mut window);
+    until(&mut window, "one step back", &|_| set().is_none());
+    window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Redo)));
+    let at = until(&mut window, "softer again", &|_| set().is_some());
+    step(&mut window, &screen, press(2), at + 400.0);
+    until(&mut window, "as it was played", &|_| set().is_none());
 }
 
 #[test]

@@ -1003,6 +1003,9 @@ impl Plan {
                         *into = Some(event.flags.contains(&flag));
                     }
                 }
+                if was.velocity != event.velocity {
+                    (mark.velocity, mark.measured) = (event.velocity, event.velocity.is_none());
+                }
                 if was.note != event.note {
                     mark.note = Some(event.note.clone());
                 }
@@ -1031,6 +1034,7 @@ impl Plan {
                     note: event.note.clone(),
                     ride: event.ride.clone(),
                     placed: event.placed,
+                    velocity: event.velocity,
                     ..was.clone()
                 };
                 if reachable != *event {

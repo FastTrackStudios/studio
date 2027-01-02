@@ -1906,6 +1906,7 @@ actions! {
         PutBack "put_back" Changes,
         LockInPlace "lock_in_place" Changes,
         Level "level" Changes,
+        SetStrength "set_strength" Changes,
         FindZones "find_zones" Changes,
         GridFromNotes "grid_from_notes" Changes,
         EventsToNotes "events_to_notes" Changes,

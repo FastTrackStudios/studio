@@ -747,6 +747,13 @@ impl EditingEngine {
                 whole_song,
                 ..
             } => level(song, &group, place, classes, *consistency, *range_db, *whole_song)?,
+            EditRequest::SetStrength {
+                ids,
+                place,
+                classes,
+                change,
+                ..
+            } => editing::strength::set(song, &group, ids, place, classes, *change)?,
             EditRequest::EventsToNotes { track, classes, .. } => {
                 let events: Vec<editing::Event> = group
                     .events

@@ -25,6 +25,16 @@ pub struct HitMark {
     pub hand: bool,
     pub ghost: bool,
     pub unsure: bool,
+    /// How strong it plays its sample; none when it plays none.
+    pub strength: Option<Strength>,
+}
+
+/// How strong a hit plays its sample, 1 to 127.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strength {
+    pub plays: u8,
+    /// Set by a hand, not as measured.
+    pub set: bool,
 }
 
 /// Every hit of every edit group, on its source tracks' rows and their
@@ -41,6 +51,7 @@ pub fn hit_marks(project: &ProjectState) -> Vec<HitMark> {
 
     for group in project.editing.groups() {
         let playing = song.playing(group);
+        let strengths = editing::strength::by_hit(&playing, group);
         let mut seen = HashSet::new();
         for event in &group.events {
             let Some(at) = playing.plays(event) else { continue };
@@ -55,6 +66,10 @@ pub fn hit_marks(project: &ProjectState) -> Vec<HitMark> {
                 hand: event.placed.is_some(),
                 ghost: event.flags.contains(&Flag::Ghost),
                 unsure: event.flags.contains(&Flag::Unsure) || event.flags.contains(&Flag::Bleed),
+                strength: strengths.get(&event.id).map(|strike| Strength {
+                    plays: strike.strength(),
+                    set: event.velocity.is_some(),
+                }),
             };
             for source in group.sources(&event.class) {
                 // Its source's row, and each folder over it.
@@ -259,7 +274,9 @@ mod tests {
 }
 
 use crate::{Edit, editing_ui::EngineAsk, snapping::Snapping};
-use editing::{EditGroupId, EditRequest, EditingAction, EventId, EventMark, Shift};
+use core::cell::Cell;
+
+use editing::{EditGroupId, EditRequest, EditingAction, EventId, EventMark, Shift, StrengthChange};
 use tool::{Along, Geometry, Held, Point};
 
 /// Only identities are selected. Times always come from the current playing lanes.
@@ -275,6 +292,31 @@ pub struct Selection {
 impl Selection {
     pub fn contains(&self, mark: &HitMark) -> bool {
         self.group == Some(mark.group) && self.ids.contains(&mark.id)
+    }
+
+    /// How strong the selected hits play, changed: one undo step.
+    #[must_use]
+    pub fn strength(&self, change: StrengthChange) -> Option<Edit> {
+        let group = self.group.filter(|_| !self.ids.is_empty())?;
+        Some(Edit::Engine(vec![EngineAsk::Edit(EditRequest::SetStrength {
+            group,
+            ids: self.ids.clone(),
+            place: editing::Where::default(),
+            classes: Vec::new(),
+            change,
+        })]))
+    }
+
+    /// Each `percent` of the way to its drum's middle strength.
+    #[must_use]
+    pub fn evened(&self, percent: f64) -> Option<Edit> {
+        self.strength(StrengthChange::Even { percent })
+    }
+
+    /// Each as strong as it was played.
+    #[must_use]
+    pub fn as_played(&self) -> Option<Edit> {
+        self.strength(StrengthChange::Measured)
     }
 
     fn one(mark: &HitMark) -> Self {
@@ -307,6 +349,10 @@ pub struct Drag {
     handle: Handle,
     hit: f64,
     snap: Snapping,
+    /// How strong the pressed hit plays, where that can be dragged.
+    strength: Option<u8>,
+    /// Which way it went first: up or down is its strength, across its time.
+    upright: Cell<Option<bool>>,
 }
 
 pub enum Press {
@@ -379,6 +425,8 @@ pub fn press(
             handle: Handle::Marquee,
             hit: seconds,
             snap,
+            strength: None,
+            upright: Cell::new(None),
         }));
     };
     if held.alt || held.shift {
@@ -402,6 +450,10 @@ pub fn press(
     if !selected.contains(mark) {
         *selected = Selection::one(mark);
     }
+    // As every value: two presses put it back to its own, the measured one.
+    if double && !foot && !held.ctrl && mark.strength.is_some_and(|strength| strength.set) {
+        return Some(Press::Edit(selected.strength(StrengthChange::Measured)?));
+    }
     let handle = if held.ctrl {
         Handle::Marker
     } else if foot {
@@ -417,6 +469,8 @@ pub fn press(
         handle,
         hit: mark.at,
         snap,
+        strength: mark.strength.filter(|_| handle == Handle::Flag).map(|strength| strength.plays),
+        upright: Cell::new(None),
     }))
 }
 
@@ -435,6 +489,29 @@ impl Drag {
         self
     }
 
+    /// How much stronger (or weaker, below 0) the hits dragged to `at` get,
+    /// one for every pixel up; none while they're dragged in time.
+    #[must_use]
+    pub fn stronger(&self, at: Point) -> Option<i16> {
+        let now = self.strength?;
+        let (across, up) = (at.x - self.start.x, self.start.y - at.y);
+        if self.upright.get().is_none() && across.hypot(up) >= 4. {
+            self.upright.set(Some(up.abs() > across.abs()));
+        }
+        (self.upright.get() == Some(true)).then(|| (i16::from(now) + up.round() as i16).clamp(1, 127) - i16::from(now))
+    }
+
+    /// What the drag says beside the pointer: the pressed hit's strength as
+    /// it was and as it gets.
+    #[must_use]
+    pub fn strength_said(&self, at: Point) -> Option<String> {
+        let (now, more) = (i16::from(self.strength?), self.stronger(at)?);
+        Some(match more {
+            0 => format!("Strength {now}"),
+            _ => format!("Strength {now} → {}", now + more),
+        })
+    }
+
     pub fn target(&self, geometry: &Geometry, at: Point) -> Option<f64> {
         let to = self.hit + geometry.to_unit(Along::X, "seconds", at.x)? - self.seconds;
         Some(match self.handle {
@@ -444,6 +521,9 @@ impl Drag {
     }
 
     pub fn release(self, marks: &[HitMark], geometry: &Geometry, at: Point, selected: &mut Selection) -> Option<Edit> {
+        if let Some(more) = self.stronger(at) {
+            return (more != 0).then(|| selected.strength(StrengthChange::By { velocity: more }))?;
+        }
         if (at.x - self.start.x).abs() < 2. {
             return None;
         }
@@ -559,6 +639,7 @@ mod gestures {
             quantized: false,
             ghost: false,
             unsure: false,
+            strength: None,
         };
         let marks = [mark(1., "a"), mark(2., "b")];
         let mut selected = Selection::default();
@@ -633,6 +714,87 @@ mod gestures {
         assert!(
             matches!(press(&marks,&geometry,point(150.,4.),plain,Snapping::FREE,&mut selected,true),Some(Press::Edit(Edit::Engine(a))) if matches!(a.as_slice(),[EngineAsk::Edit(EditRequest::AddSnappedEvent{..})]))
         );
+    }
+
+    #[test]
+    fn a_flag_dragged_up_is_stronger_and_two_presses_put_it_back() {
+        let geometry = Geometry {
+            axes: vec![Axis {
+                along: Along::X,
+                unit: "seconds".into(),
+                points: vec![(0., 0.), (100., 1.)],
+            }],
+            anchors: vec![
+                Anchor::new(
+                    "track",
+                    "lane",
+                    Rect {
+                        x: 0.,
+                        y: 0.,
+                        w: 500.,
+                        h: 60.,
+                    },
+                )
+                .with("track", Value::Num(1.)),
+            ],
+            ..Default::default()
+        };
+        let mark = |at, id: &str, set| HitMark {
+            track: TrackId(1),
+            group: EditGroupId(1),
+            id: EventId::new(id),
+            at,
+            class: "Kick".into(),
+            auto: true,
+            hand: false,
+            quantized: false,
+            ghost: false,
+            unsure: false,
+            strength: Some(Strength { plays: 80, set }),
+        };
+        let marks = [mark(1., "a", false), mark(2., "b", true)];
+        let point = |x, y| Point { x, y };
+        let mut selected = Selection::default();
+        let mut down = |x, double| {
+            let press = press(
+                &marks,
+                &geometry,
+                point(x, 4.),
+                Held::default(),
+                Snapping::FREE,
+                &mut selected,
+                double,
+            );
+            (press.expect("a press"), selected.clone())
+        };
+        let drag = |press| match press {
+            Press::Drag(drag) => drag,
+            Press::Edit(_) => panic!("expected a drag"),
+        };
+        let (pressed, mut of) = down(100., false);
+        let up = drag(pressed);
+        assert_eq!(up.strength_said(point(101., 2.)), None, "not yet a drag");
+        assert_eq!(up.strength_said(point(103., -16.)).as_deref(), Some("Strength 80 → 100"));
+        // Once it's the strength, going across is no move in time.
+        let edit = up.release(&marks, &geometry, point(180., -96.), &mut of);
+        let Some(Edit::Engine(asks)) = edit else { panic!("an edit") };
+        assert!(
+            matches!(asks.as_slice(), [EngineAsk::Edit(EditRequest::SetStrength { ids, change: StrengthChange::By { velocity: 47 }, .. })] if ids == &[EventId::new("a")]),
+            "{asks:?}"
+        );
+        // Across first is its time, as before.
+        let (pressed, mut of) = down(100., false);
+        let across = drag(pressed);
+        assert_eq!(across.strength_said(point(120., 6.)), None);
+        let Some(Edit::Engine(asks)) = across.release(&marks, &geometry, point(125., 40.), &mut of) else {
+            panic!("an edit")
+        };
+        assert!(matches!(asks.last(), Some(EngineAsk::Edit(EditRequest::Place { .. }))), "{asks:?}");
+        let (back, _) = down(200., true);
+        assert!(
+            matches!(&back, Press::Edit(Edit::Engine(asks)) if matches!(asks.as_slice(), [EngineAsk::Edit(EditRequest::SetStrength { change: StrengthChange::Measured, .. })]))
+        );
+        assert!(matches!(down(100., true).0, Press::Drag(_)), "nothing set, nothing put back");
     }
 }
 

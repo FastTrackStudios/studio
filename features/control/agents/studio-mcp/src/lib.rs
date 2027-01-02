@@ -139,6 +139,7 @@ pub const SETS: &[Set] = &[
             "edit.place",
             "edit.fix",
             "edit.fill_gaps",
+            "edit.set_strength",
             "edit.revert",
             "edit.put_back",
             "edit.lock_in_place",

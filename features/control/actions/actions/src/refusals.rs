@@ -331,7 +331,7 @@ reasons! {
     editing::EditingError {
         NotFound: NoSuchGroup NotInGroup NoSuchEvent NoSuchZone;
         Conflict: GroupExists TrackInAnotherGroup EventExists ZoneExists;
-        Refused: TrackTwice BadWeight RidesItself NotATime EmptySpan BadGrid BadNote BadConfidence;
+        Refused: TrackTwice BadWeight RidesItself NotATime EmptySpan BadGrid BadNote BadConfidence BadStrength;
     }
     fixture::FixtureError {
         NotFound: NoSuchType NoSuchMode;

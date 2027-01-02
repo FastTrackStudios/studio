@@ -2,43 +2,8 @@
 //! Keep seconds until the player's final frame conversion, even for flams.
 use std::collections::BTreeMap;
 
-use editing::{EditGroup, Event, Flag, GeneratedNote, Playing, Song, events::SAME_STROKE};
+use editing::{EditGroup, GeneratedNote, Song, events::SAME_STROKE};
 use track::TrackId;
-
-/// The player's useful dynamic range for one drum, measured in dBFS.
-#[derive(Clone, Copy, Debug)]
-pub struct Dynamics {
-    soft: f64,
-    hard: f64,
-}
-
-impl Dynamics {
-    /// Ignore isolated peaks and leave at least 24 dB for soft strokes.
-    #[must_use]
-    pub fn measured(mut peaks: Vec<f64>) -> Option<Self> {
-        peaks.retain(|level| level.is_finite());
-        let last = peaks.len().checked_sub(1)?;
-        peaks.sort_by(f64::total_cmp);
-        let percentile = |q: f64| {
-            let pos = last as f64 * q;
-            let a = peaks[pos.floor() as usize];
-            a + (peaks[pos.ceil() as usize] - a) * pos.fract()
-        };
-        let hard = percentile(0.98);
-        Some(Self {
-            soft: percentile(0.03).min(hard - 24.0),
-            hard,
-        })
-    }
-
-    /// The same mapping can be used on the live trigger's peak.
-    #[must_use]
-    pub fn velocity(self, peak_db: f64, ghost: bool) -> u8 {
-        let position = ((peak_db - self.soft) / (self.hard - self.soft)).clamp(0.0, 1.0);
-        let velocity = (20.0 + position * 107.0).round() as u8;
-        if ghost { velocity.min(50) } else { velocity }
-    }
-}
 
 /// One attack per audible stroke, with the group's articulation map.
 /// A hand velocity wins. No notes are written to the project.
@@ -50,62 +15,19 @@ pub fn strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<GeneratedN
 /// [`strikes`], each with a number of its own that stays when others are
 /// added or taken away, or when it is moved.
 fn named_strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<(u64, GeneratedNote)> {
-    let playing = Playing::of(song, group);
-    let notes = group.written_notes();
-    let mut pieces = BTreeMap::<u8, Vec<(f64, &Event, u64)>>::new();
-    for event in &group.events {
-        let Some(&key) = notes.get(&event.class) else { continue };
-        if [Flag::Unsure, Flag::Bleed, Flag::FalseDouble]
-            .into_iter()
-            .any(|flag| event.has(flag))
-            || !event.peak_db.is_finite()
-        {
-            continue;
-        }
-        // Heard more than once where its item was copied. The one nearest to
-        // where it was recorded is the first: a copy before it changes
-        // nothing about it.
-        let mut heard = playing.heard(event);
-        heard.sort_by(|a, b| (a - event.at).abs().total_cmp(&(b - event.at).abs()));
-        for (time, at) in (0..).zip(heard) {
-            if at.is_finite() && at >= 0.0 {
-                pieces.entry(key).or_default().push((at, event, time));
-            }
-        }
-    }
-    let mut result = Vec::new();
-    for (pitch, mut hits) in pieces {
-        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // A slice edge can put two detections on the same frame. Retain
-        // the hand edit first, then the stronger attack. A real flam stays.
-        hits.dedup_by(|next, prev| {
-            if next.0 - prev.0 >= SAME_STROKE {
-                return false;
-            }
-            if (next.1.velocity.is_some(), next.1.peak_db) > (prev.1.velocity.is_some(), prev.1.peak_db) {
-                *prev = *next;
-            }
-            true
-        });
-        let Some(range) = Dynamics::measured(hits.iter().map(|(_, e, _)| e.peak_db).collect()) else {
-            continue;
-        };
-        result.extend(hits.into_iter().map(|(at, e, time)| {
+    editing::strength::strikes(&song.playing(group), group)
+        .iter()
+        .map(|strike| {
             let note = GeneratedNote {
                 track,
-                at,
-                pitch,
+                at: strike.at,
+                pitch: strike.pitch,
                 length: SAME_STROKE * 0.5,
-                velocity: e
-                    .velocity
-                    .unwrap_or_else(|| range.velocity(e.peak_db, e.has(Flag::Ghost)))
-                    .clamp(1, 127),
+                velocity: strike.strength(),
             };
-            (number(&e.id.0, time), note)
-        }));
-    }
-    result.sort_by(|(_, a), (_, b)| a.at.total_cmp(&b.at).then(a.pitch.cmp(&b.pitch)));
-    result
+            (number(&strike.event.id.0, strike.time), note)
+        })
+        .collect()
 }
 
 /// The number of a hit's `time`th hearing, from its id alone (FNV-1a): the
@@ -149,7 +71,7 @@ pub fn for_player(items: &item::Items, group: &EditGroup, track: TrackId, params
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editing::{ClassLabel, EditGroupId, EventId};
+    use editing::{ClassLabel, EditGroupId, Event, EventId, Flag};
 
     #[test]
     fn reinforcement_keeps_a_flam_and_suppresses_seams_and_spill() {

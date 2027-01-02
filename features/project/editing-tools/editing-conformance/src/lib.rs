@@ -269,6 +269,13 @@ pub fn an_outcome_applies_to_its_document<E: Editor>(new: impl Fn() -> E) {
         },
         EditRequest::RenewIds { group: GROUP },
         EditRequest::MarkKinds { group: GROUP },
+        EditRequest::SetStrength {
+            group: GROUP,
+            ids: Vec::new(),
+            place: editing::Where::default(),
+            classes: Vec::new(),
+            change: editing::StrengthChange::Even { percent: 50.0 },
+        },
         EditRequest::LockInPlace {
             group: GROUP,
             locked: true,
