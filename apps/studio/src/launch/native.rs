@@ -143,6 +143,7 @@ fn stands(window: &dyn winit::window::Window) -> Option<WindowPlace> {
 /// panel alone.
 #[component]
 fn PanelWindow(kind: String) -> Element {
+    let window: Option<std::sync::Arc<dyn winit::window::Window>> = try_use_context();
     let made = use_hook(|| {
         let made = PANELS
             .with(|panels| panels.borrow().clone())
@@ -150,7 +151,6 @@ fn PanelWindow(kind: String) -> Element {
             .ok_or_else(|| "The main window is gone.".to_owned());
         made.and_then(|(panels, main)| {
             let platform = panels.platform(&main, &kind)?;
-            let window: Option<std::sync::Arc<dyn winit::window::Window>> = try_use_context();
             let watched = desktop().watch(crate::own_windows::title(&kind));
             let place = Box::new(move || match &watched {
                 Some(watched) => watched.place(),
@@ -455,6 +455,43 @@ fn prefer_window() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A desktop that opens nothing.
+    struct Nowhere;
+
+    impl WindowHost for Nowhere {
+        fn open(&self, _kind: &str, _title: &str, _opens: &Opens) {}
+
+        fn close(&self, _kind: &str) {}
+
+        fn is_open(&self, _kind: &str) -> bool {
+            false
+        }
+
+        fn displays(&self) -> Vec<Display> {
+            Vec::new()
+        }
+    }
+
+    /// Each panel's own window is drawn as the shell opens it, and again.
+    #[test]
+    fn a_panels_own_window_draws_its_panel() {
+        use crate::tests::common;
+        let mut room = common::Room::new(common::engine(), 0);
+        let studio = room.join(1, "Me");
+        room.follows(&studio);
+        let main = common::platform(studio, Some(room.hub.clone()), "Session");
+        PLATFORMS.with(|all| *all.borrow_mut() = vec![main]);
+        PANELS.with(|panels| *panels.borrow_mut() = Some(OwnPanels::new(Box::new(Nowhere), None)));
+        for kind in ["mixer", crate::screen::EDITOR, "fx-row", crate::own_windows::PERFORMANCE] {
+            let mut window = VirtualDom::new_with_props(PanelWindow, PanelWindowProps { kind: kind.to_owned() });
+            window.rebuild_in_place();
+            window.mark_dirty(ScopeId::APP);
+            window.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+            let html = dioxus_ssr::render(&window);
+            assert!(html.contains("<div"), "{kind}'s window is empty: {html}");
+        }
+    }
 
     #[test]
     fn the_engine_is_finished_as_the_window_is_let_go_and_not_before() {
