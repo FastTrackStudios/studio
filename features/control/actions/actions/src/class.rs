@@ -116,16 +116,16 @@ const LIGHT: &[&str] = &[
 /// Writes the open song to the disk.
 const SAVES: &[&str] = &["project_file.save_session", "project_file.checkpoint_session"];
 
-/// Reads whose answer is beside the point: they play something aloud.
-const HEARD: &[&str] = &["listen.album", "listen.audition"];
+/// Reads whose answer is beside the point: they play something aloud, or
+/// stop a render that may be somebody else's.
+const NOT_JUST_READ: &[&str] = &["listen.album", "listen.audition", "listen.cancel_render"];
 
 /// What changes something and no sound: what an agent may do besides reading
-/// while somebody listens. Everything else is held, so an action nobody
-/// thought of is too.
+/// while somebody listens, whoever began what. Everything else is asked of
+/// the app, which holds it unless it only ends what an agent began, so an
+/// action nobody thought of is held too.
 const UNHEARD: &[&str] = &[
     "show_mode.start_listening",
-    "show_mode.stop_listening",
-    "jobs.cancel_job",
     "project_file.save_session",
     "project_file.checkpoint_session",
     // A step begun before may be ended.
@@ -142,7 +142,7 @@ impl Entry {
                 .iter()
                 .any(|name| name.split_once('.') == Some((self.name.contract, self.name.action)))
         };
-        is(UNHEARD) || self.effect == Effect::Reads && !is(HEARD)
+        is(UNHEARD) || self.effect == Effect::Reads && !is(NOT_JUST_READ)
     }
 
     /// What it is to a show.
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn every_name_here_is_an_actions() {
-        for name in LIVE_ONES.iter().chain(LIGHT).chain(SAVES).chain(HEARD).chain(UNHEARD) {
+        for name in LIVE_ONES.iter().chain(LIGHT).chain(SAVES).chain(NOT_JUST_READ).chain(UNHEARD) {
             assert!(CATALOG.iter().any(|entry| entry.name.to_string() == **name), "{name}");
         }
         for contract in LIVE.iter().chain(BACKGROUND) {
@@ -248,6 +248,10 @@ mod tests {
             "gain_staging.match_loudness",
             "track.rename_track",
             "listen.audition",
+            // Somebody else's, maybe: the app says.
+            "listen.cancel_render",
+            "jobs.cancel_job",
+            "show_mode.stop_listening",
         ] {
             assert!(!leaves(name), "{name}");
         }

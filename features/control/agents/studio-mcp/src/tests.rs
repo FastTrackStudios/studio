@@ -478,6 +478,7 @@ fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {
         .collect();
     for job in [
         "mix-a-song",
+        "master-a-song",
         "mix-drums",
         "edit-drums",
         "edit-and-comp",
@@ -509,6 +510,112 @@ fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {
                 assert!(all.contains(&word.to_owned()), "{} names {word}, which isn't a tool", prompt.name);
             }
         }
+    }
+}
+
+/// The mixing guide names the tool for each question that comes up in a mix,
+/// so nobody writes a script for what Session has (#2970), and links the
+/// skill's lessons instead of repeating them.
+#[test]
+fn the_mixing_guides_say_which_tool_answers_what() {
+    let prompts = crate::session_prompts();
+    let text = |name: &str| &prompts.iter().find(|prompt| prompt.name == name).unwrap().text;
+    for (question, tool) in [
+        ("Did that change help", "listen_compare"),
+        ("What does this drum sound like", "listen_listen_hits"),
+        ("How does it compare with the reference", "listen_compare_sounds"),
+        ("Why is it so loud", "listen_trace_sound"),
+        ("Can the owner hear it", "listen_render_points"),
+        ("only what matters", "changed: true"),
+        ("One change, one undo", "batch {label"),
+        ("check the file", "project_file_check_saved_session"),
+    ] {
+        let line = text("mix-a-song").lines().find(|line| line.contains(question));
+        assert!(line.is_some_and(|line| line.contains(tool)), "{question}: {line:?}");
+    }
+    let master = text("master-a-song");
+    assert!(
+        master.find("owner: \"mastering\"") < master.find("owner: \"master\""),
+        "the section first"
+    );
+    assert!(master.contains("mastering: true"), "its export says so");
+    let plain_mix = master.find("listen_start_bounce {versions").unwrap();
+    let compared = master.find("listen_compare_sounds").unwrap();
+    assert!(plain_mix < compared && compared < master.find("Hand over").unwrap());
+    // The engine refuses any other id.
+    let added = master.split_once("block: {id: \"").expect("the guide adds a block").1;
+    let id = added.split_once('"').unwrap().0;
+    assert!(id.parse::<u64>().is_ok(), "a block's id is a number: {id}");
+    for guide in ["mix-a-song", "master-a-song"] {
+        assert!(text(guide).contains("session-mixing"), "{guide} links the lessons");
+    }
+}
+
+/// The calls the mixing guides spell out are taken as they're written there.
+#[test]
+fn the_mixing_guides_calls_are_taken_as_written() {
+    let server = session();
+    let chorus = json!({ "from": { "section": "Chorus" }, "to": { "section": "Chorus" } });
+    let off = json!({ "owner": "master", "layer": "Main", "block": "7", "bypass": true });
+    let change = json!({ "action": "effects.bypass_block", "owner": "master", "layer": "Main", "block": "7", "bypass": false });
+    let ceiling = json!({ "action": "effects.set_block_parameter", "owner": "master", "layer": "Main", "block": "7", "parameter": "ceiling", "value": -1 });
+    let limiter = json!({
+        "action": "effects.add_block", "owner": "mastering", "layer": "Main",
+        "block": { "id": "901", "kind": { "signal": "master-limiter" }, "params": { "in_gain": 3, "ceiling": -1 } },
+    });
+    let mix = json!({ "file": { "path": "Renders/Mix.wav" } });
+    let seconds = json!({ "from": 10.0, "to": 14.0 });
+    for (name, args) in [
+        ("mix_check_check_mix", json!({ "listen": seconds })),
+        (
+            "listen_compare",
+            json!({ "span": chorus, "source": { "hears": "solo", "tracks": [2, 3] } }),
+        ),
+        (
+            "listen_compare",
+            json!({ "span": chorus, "change": [change, ceiling], "inline": true }),
+        ),
+        ("listen_listen_hits", json!({ "sum": 2, "of": { "section": "Chorus" } })),
+        (
+            "listen_listen",
+            json!({ "points": [{ "track": 2, "at": "pre_fx" }, { "track": 2, "at": "post_fx" }, { "track": 2, "at": "post_fader" }], "span": seconds }),
+        ),
+        ("listen_trace_sound", json!({ "tracks": [2], "at": 12.0 })),
+        ("listen_measure_mix", json!({ "span": seconds, "tracks": [2] })),
+        ("listen_measure_sections", json!({})),
+        (
+            "listen_compare_sounds",
+            json!({ "a": mix, "b": { "file": { "path": "Renders/Master.wav" } } }),
+        ),
+        (
+            "listen_render_points",
+            json!({ "points": [{ "track": 2, "at": "post_fader" }], "span": seconds, "folder": "/tmp/points", "master": "mix" }),
+        ),
+        ("effects_read_list_chains", json!({})),
+        ("effects_read_get_chain", json!({ "owner": "master" })),
+        ("plugin_query_list_effect_parameters", json!({ "slot": 7, "changed": true })),
+        (
+            "listen_start_bounce",
+            json!({ "versions": [{ "name": "Mix" }, { "name": "Master", "change": [change, ceiling] }] }),
+        ),
+        (
+            "listen_start_bounce",
+            json!({ "mastering": true, "versions": [{ "name": "Master", "change": [limiter] }] }),
+        ),
+        (
+            "batch",
+            json!({ "label": "Snare forward", "calls": [{ "name": "mixer.set_volume", "args": { "id": 2, "gain": 1.2 } }, { "name": "effects.bypass_block", "args": off }] }),
+        ),
+        ("project_history_begin_history_step", json!({ "name": "Snare" })),
+        ("project_history_end_history_step", json!({ "name": "Snare" })),
+        ("project_file_check_saved_session", json!({ "path": "/tmp/song.ftsession" })),
+    ] {
+        let reply = server.handle(
+            &mut Session::with_sets(["all"]),
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }),
+        );
+        let answer = &reply[0]["result"];
+        assert!(answer.is_object() && answer["isError"] != true, "{name} {args}: {}", reply[0]);
     }
 }
 

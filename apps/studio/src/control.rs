@@ -1187,8 +1187,8 @@ impl agent_socket::Host for Host {
         }))
     }
 
-    fn held(&self, name: &str) -> Option<Refusal> {
-        self.engine.held_from_agents(name)
+    fn held(&self, name: &str, action: Option<&actions::Action>) -> Option<Refusal> {
+        self.engine.held_from_agents(name, action)
     }
 
     fn settings(&self, args: &Value) -> Result<Value, String> {
@@ -1499,7 +1499,7 @@ impl agent_socket::Host for Host {
 
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
         let done = (self.who.is_some() && self.windows > 0).then(|| request.action.clone());
-        let ran = self.run_here(window, request);
+        let ran = self.engine.run_for_agent(None, request, |request| self.run_here(window, request));
         if let (Some(done), Ok(_)) = (done, &ran) {
             // Drawn on the window's next turn: nothing waits for it.
             let window = window.unwrap_or(0).min(self.windows - 1);
@@ -1511,7 +1511,8 @@ impl agent_socket::Host for Host {
     /// Another song (or the open one, by name): the engine's, never a
     /// window's (a window holds the open song alone).
     fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
-        self.engine.run_on(song, request)
+        self.engine
+            .run_for_agent(Some(song), request, |request| self.engine.run_on(song, request))
     }
 
     fn windows(&self) -> Value {

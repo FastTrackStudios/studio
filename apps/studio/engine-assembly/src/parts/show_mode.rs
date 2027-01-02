@@ -14,9 +14,18 @@ use std::collections::BTreeSet;
 /// How much of a song is played through: its busiest bars, this many.
 const BARS: i32 = 8;
 
+/// What agents began, by the ids they were answered: theirs to stop while
+/// somebody listens. Anything not here counts as the owner's.
+#[derive(Default)]
+struct Agents {
+    jobs: BTreeSet<u64>,
+    renders: BTreeSet<render::RenderId>,
+}
+
 #[derive(Default)]
 pub(crate) struct ShowModeHere {
     now: Mutex<ShowModeNow>,
+    agents: Mutex<Agents>,
     jobs: job_board::EngineJobs,
 }
 
@@ -24,12 +33,17 @@ impl ShowModeHere {
     pub(crate) fn over(jobs: job_board::EngineJobs) -> ShowModeHere {
         ShowModeHere {
             now: Mutex::default(),
+            agents: Mutex::default(),
             jobs,
         }
     }
 
     fn now(&self) -> std::sync::MutexGuard<'_, ShowModeNow> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn agents(&self) -> std::sync::MutexGuard<'_, Agents> {
+        self.agents.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The engine's jobs, as the board that can be paused.
@@ -113,22 +127,78 @@ impl Engine {
         Ok(())
     }
 
-    /// Somebody listens from now on, or no more: background work waits and
-    /// agents don't edit ([`Engine::held_from_agents`]). As it is already:
-    /// nothing changes.
+    /// A person listens from now on, or no more: background work waits and
+    /// agents don't edit ([`Engine::held_from_agents`]). On already: it's
+    /// theirs from now on, an agent's too.
     pub fn listening_now(&self, on: bool) {
+        self.listens(on, false);
+    }
+
+    fn listens(&self, on: bool, by_agent: bool) {
         let mut now = self.show_mode.now();
-        now.listening = on.then(|| now.listening.unwrap_or(Listening { since: wall() }));
+        now.listening = on.then(|| match now.listening {
+            Some(listening) => Listening {
+                by_agent: listening.by_agent && by_agent,
+                ..listening
+            },
+            None => Listening { since: wall(), by_agent },
+        });
         self.show_mode.pause(&now);
     }
 
+    /// `request` of an agent, done by `run`, on `song` when it names one:
+    /// what it begins (a listening, a render, a bounce) is an agent's, so an
+    /// agent may end it while somebody listens.
+    ///
+    /// # Errors
+    /// Those of `run`.
+    pub fn run_for_agent(
+        &self,
+        song: Option<&str>,
+        request: actions::Request,
+        run: impl FnOnce(actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal>,
+    ) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use actions::Action;
+        use render::ListenAction;
+        enum Begins {
+            Bounce,
+            Render,
+            Nothing,
+        }
+        let begins = match &request.action {
+            Action::ShowMode(ShowModeAction::StartListening) => {
+                self.listens(true, true);
+                return Ok(None);
+            }
+            Action::Listen(ListenAction::StartBounce(_)) => Begins::Bounce,
+            // Another song's renders are numbered by themselves, so their ids
+            // don't say whose a render of the open song is.
+            Action::Listen(ListenAction::StartRender(_)) if song.is_none() => Begins::Render,
+            _ => Begins::Nothing,
+        };
+        let answer = run(request)?;
+        let id = |field: &str| answer.as_ref().and_then(|answer| answer[field].as_u64());
+        match begins {
+            Begins::Bounce => self.show_mode.agents().jobs.extend(id("job")),
+            Begins::Render => self.show_mode.agents().renders.extend(id("id")),
+            Begins::Nothing => {}
+        }
+        Ok(answer)
+    }
+
     /// Why an agent's request called `name`, which may change the song or
-    /// what plays, isn't done now: somebody listens. None when nobody does.
-    pub fn held_from_agents(&self, name: &str) -> Option<actions::Refusal> {
-        self.show_mode.now().listening?;
-        Some(actions::Refusal::Action(actions::ActionError::SomebodyListens {
-            name: name.to_owned(),
-        }))
+    /// what plays, isn't done now: somebody listens. None when nobody does,
+    /// or when `action` only ends what an agent began.
+    pub fn held_from_agents(&self, name: &str, action: Option<&actions::Action>) -> Option<actions::Refusal> {
+        use actions::Action;
+        let listening = self.show_mode.now().listening?;
+        let ends_an_agents = match action {
+            Some(Action::ShowMode(ShowModeAction::StopListening)) => listening.by_agent,
+            Some(Action::Jobs(jobs::JobsAction::CancelJob { id })) => self.show_mode.agents().jobs.contains(&id.0),
+            Some(Action::Listen(render::ListenAction::CancelRender { id })) => self.show_mode.agents().renders.contains(id),
+            _ => false,
+        };
+        (!ends_an_agents).then(|| actions::Refusal::Action(actions::ActionError::SomebodyListens { name: name.to_owned() }))
     }
 
     /// Everything that would stop the set open, or spoil it. While the show
