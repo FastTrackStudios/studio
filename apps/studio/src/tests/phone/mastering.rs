@@ -23,7 +23,7 @@ fn mastering_is_filled_and_heard_from_more() {
     run.until("the limiter in it", Duration::from_secs(5), |run| {
         run.has("[data-touch-mastered-by]")
     });
-    run.tap("[data-touch-mastering] [role=switch]");
+    run.tap("[data-touch-switch=Hear\u{a0}mastering]");
     run.until("it's heard", Duration::from_secs(5), |run| {
         run.has("[data-touch-mastering=true]") && run.harness.engine.mastering_heard().is_some_and(|heard| heard.on)
     });

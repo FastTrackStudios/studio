@@ -10,7 +10,8 @@ use track::{Track, TrackId};
 #[test]
 fn the_master_says_mix_or_mastering_once_the_section_has_something() {
     let song = ProjectState::from_parts([Track::new(TrackId(1), "Drums")], []);
-    let (mut room, _person, mut window, screen) = shown_over(song, (1600, 1100), "Mix");
+    let (mut room, person, mut window, screen) = shown_over(song, (1600, 1100), "Mix");
+    person.borrow_mut().set_recorder(room.engine.clone());
     assert!(window.find("[data-hear-mastering]").is_none(), "nothing in it: nothing to choose");
     click(&mut window, "[data-mastering=open]", 100.0);
     settle(&mut window, 200.0);
@@ -27,7 +28,10 @@ fn the_master_says_mix_or_mastering_once_the_section_has_something() {
     window.in_runtime(|| screen.tick());
     settle(&mut window, 400.0);
     room.pump();
-    assert!(mastering_section::is_used(&room.engine.project.state().effects), "the engine has it");
+    assert!(
+        mastering_section::is_used(&room.engine.project.state().effects),
+        "the engine has it"
+    );
     picture(&mut window, "mastering-section.png");
     window.in_runtime(|| screen.run_action(mastering_section::MasteringAction::HearMastering { mastering: true }.into()));
     window.in_runtime(|| screen.tick());
