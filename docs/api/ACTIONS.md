@@ -1,4 +1,4 @@
-# Every action, version 1.78
+# Every action, version 1.79
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1871,6 +1871,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_effect_settings` | Set settings of one of our own effects, as one undo step: all of them or, when one is refused, none. | changes | `settings`, `slot` | 1.78 |
+| `key_from` | Key an effect from another track, as one undo step: what its insert's "Key from" does. | changes | `band`?, `from`, `slot` | 1.79 |
+| `release_key` | Let an effect listen to itself again, as one undo step: its key off, and the send that fed it taken off when nothing else hears it. | changes | `band`?, `slot` | 1.79 |
 
 ## workspace
 

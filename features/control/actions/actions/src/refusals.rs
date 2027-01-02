@@ -316,8 +316,8 @@ reasons! {
         Failed: NotKept NotMeasured;
     }
     effect_settings::SettingRefused {
-        NotFound: NoSuchEffect NoSuchSetting;
-        Refused: NotOurs NothingNamed NamedTwice OutOfRange NotAChoice Unreadable;
+        NotFound: NoSuchEffect NoSuchSetting NoSuchTrack NoSuchBand;
+        Refused: NotOurs NothingNamed NamedTwice OutOfRange NotAChoice Unreadable TakesNoKey NotOnATrack KeyedElsewhere NoChannelsLeft;
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;

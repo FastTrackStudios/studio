@@ -25,7 +25,7 @@ use crate::list::{MOST, Row, folded};
 use crate::{Edit, StripSend, db_label, modes, output, rides};
 
 /// The second pair, REAPER's 3/4: where an effect with a sidechain listens.
-pub const ASIDE: Channels = Channels { start: 2, count: 2 };
+pub const ASIDE: Channels = effect_keying::ASIDE;
 
 /// One send, as the strip at one of its ends shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -267,7 +267,7 @@ pub fn set_tap(id: SendId, tap: Tap) -> Edit {
 /// gate that hears a key nothing feeds never opens.
 #[must_use]
 pub fn remove(project: &ProjectState, id: SendId) -> Edit {
-    let let_go = crate::keying::send_gone(project, id);
+    let let_go = effect_keying::send_gone(project, id);
     if let_go.is_empty() {
         return RoutingAction::RemoveSend { id }.into();
     }
