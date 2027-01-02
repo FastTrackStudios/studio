@@ -364,6 +364,9 @@ fn EffectRow(effect: FxRow) -> Element {
         div { class: "st-effect", style: "--fx-ink:{ink};", class: if !effect.enabled { "off" },
             button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| fx.go(FxDepth::Effect { block, from: None }),
                 span { class: "n", "{effect.name}" }
+                if let Some(why) = &effect.key_problem {
+                    small { class: "st-effect-problem", "data-key-problem": "{effect.name}", "Key does nothing: {why}" }
+                }
             }
             button { class: "st-power", role: "switch", "data-touch-switch": "{effect.name}", aria_label: "{effect.name}", aria_checked: "{effect.enabled}", onclick: move |_| {
                 let edit = inserts::toggle_bypass(&touch.project.peek(), block);

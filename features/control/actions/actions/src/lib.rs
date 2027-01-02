@@ -2903,6 +2903,8 @@ actions! {
     // One of our own effects set by name, in the units its window shows.
     EffectSettings("effect_settings", effect_settings::EffectSettingsAction, effect_settings::EffectSettingsAction) {
         SetEffectSettings "set_effect_settings" Changes,
+        KeyFrom "key_from" Changes,
+        ReleaseKey "release_key" Changes,
     }
     Workspace("workspace", workspace::WorkspaceAction, workspace::WorkspaceAction) {
         SetMode "set_mode" Changes,

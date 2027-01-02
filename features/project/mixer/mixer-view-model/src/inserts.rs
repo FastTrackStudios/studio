@@ -357,7 +357,7 @@ pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy
             at: Some(to as u32),
         };
         let placed = [(&block, owner, onto, id)];
-        let mut copying = crate::keying::rekeyed(project, vec![effects(onto, add)], &placed);
+        let mut copying = effect_keying::rekeyed(project, vec![effects(onto, add)], &placed);
         copying.extend(rides_copied(project, &placed));
         return Some(step(copying));
     }
@@ -368,10 +368,10 @@ pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy
             layer: Some(first_layer(project, onto)),
             at: Some(to as u32),
         };
-        let mut moving = crate::keying::sends_gone(project, owner, &[&block]);
+        let mut moving = effect_keying::sends_gone(project, owner, &[&block]);
         moving.push(ProjectAction::EffectsMove(action));
         let placed = [(&block, owner, onto, block.id.clone())];
-        return Some(step(crate::keying::rekeyed(project, moving, &placed)));
+        return Some(step(effect_keying::rekeyed(project, moving, &placed)));
     }
     // A place is a gap between rows: past itself, one less once it's out.
     let to = if to > at { to - 1 } else { to };
@@ -495,7 +495,7 @@ pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edi
             number += 1;
         }
     }
-    let mut copying = crate::keying::rekeyed(project, actions, &placed);
+    let mut copying = effect_keying::rekeyed(project, actions, &placed);
     copying.extend(rides_copied(project, &placed));
     Edit::Together(copying)
 }
@@ -503,7 +503,7 @@ pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edi
 /// `blocks` taken off `owner`'s chain, with the sends that keyed only them.
 pub(crate) fn removed(project: &ProjectState, owner: Owner, blocks: &[(String, Block)]) -> Vec<ProjectAction> {
     let going: Vec<&Block> = blocks.iter().map(|(_, block)| block).collect();
-    let mut actions = crate::keying::sends_gone(project, owner, &going);
+    let mut actions = effect_keying::sends_gone(project, owner, &going);
     actions.extend(blocks.iter().map(|(layer, block)| {
         effects(
             owner,
@@ -693,7 +693,7 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
         (!same).then(|| Row::Pick {
             label: name.into(),
             checked: false,
-            edit: Ask::Edit(step(crate::keying::replaced(project, owner, &block, effects(owner, action)))),
+            edit: Ask::Edit(step(effect_keying::replaced(project, owner, &block, effects(owner, action)))),
         })
     };
     let mix = |percent: f64| {

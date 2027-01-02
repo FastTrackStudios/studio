@@ -3,7 +3,9 @@
 use super::*;
 use crate::inserts;
 use effect_chains::BlockId;
-use signal::Presets;
+use effect_keying::{loaded, sources_gone};
+use routing::{Channels, Tap};
+use signal::{ChainAction, Presets};
 use track::Track;
 
 const KICK: TrackId = TrackId(1);
@@ -292,8 +294,13 @@ fn an_effect_keyed_without_saying_so_keeps_its_key() {
     let (gate, song) = with(&done(&song, sends::add_aside(&song, KICK, BASS)), "fts:gate");
     assert_eq!(list(&song, comp).expect("a list").0, "Key from", "it listens to itself");
     let (owner, layer, block) = song.effects.block(comp.0).expect("the compressor");
-    let listening = told(owner, layer, block).expect("isn't yet");
-    let song = song.apply(&listening).expect("allowed");
+    let listening = ChainAction::EditBlock {
+        layer: layer.to_owned(),
+        block: block.id.clone(),
+        changes: block.key_switches().into_iter().map(|switch| (switch.name, 1.0)).collect(),
+        editor: None,
+    };
+    let song = song.apply(&inserts::effects(owner, listening)).expect("allowed");
     assert_eq!(list(&song, comp).expect("a list").0, "Key from: Kick");
     let both = picked(&song, gate, "Snare");
     assert_eq!(heard(&both, comp).1.as_deref(), Some("sidechain:3-4"));
