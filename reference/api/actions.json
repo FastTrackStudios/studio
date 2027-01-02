@@ -1,5 +1,5 @@
 {
-"version": "1.85",
+"version": "1.86",
 "contracts": {
 "account": {
  "actions": {
@@ -1729,8 +1729,8 @@
 },
 "mastering": {
  "actions": {
-  "hear_mastering": {"effect":"changes","input":{"properties":{"mastering":{"type":"boolean"}},"required":["mastering"],"type":"object"},"since":"1.85"},
-  "swap_mastering": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.85"}
+  "hear_mastering": {"effect":"changes","input":{"properties":{"mastering":{"type":"boolean"}},"required":["mastering"],"type":"object"},"since":"1.86"},
+  "swap_mastering": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.86"}
  },
  "definitions": {}
 },

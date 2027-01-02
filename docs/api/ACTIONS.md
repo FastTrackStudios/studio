@@ -1,4 +1,4 @@
-# Every action, version 1.85
+# Every action, version 1.86
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -2149,8 +2149,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `hear_mastering` | Play the song through its mastering section (`true`), turned down to the mix's loudness, or the mix alone (`false`). | changes | `mastering` | 1.85 |
-| `swap_mastering` | Hear the other one. | changes |  | 1.85 |
+| `hear_mastering` | Play the song through its mastering section (`true`), turned down to the mix's loudness, or the mix alone (`false`). | changes | `mastering` | 1.86 |
+| `swap_mastering` | Hear the other one. | changes |  | 1.86 |
 
 ## gain_staging
 

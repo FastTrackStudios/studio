@@ -77,7 +77,7 @@ mod views {
     use transport::TransportAction;
     use view_shell::{Host, Shell, SourceRef, View};
 
-    use super::{Forward, Keep, Played};
+    use super::{Forward, Keep, Mastering, Played};
     use crate::session_touched::{BESIDE_PX, Benched, EffectBeside, MasteringBeside, Opened};
     use crate::song_rig_page::{SongRig, is_rig};
 
