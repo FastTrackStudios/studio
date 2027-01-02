@@ -227,8 +227,12 @@ session bounce --versions '[
 ```
 
 The report's songs each say their `version` and its `change`. To make the one
-you like the song's, give that `change` to a batch (`batch` over MCP,
-`session do --batch` in the shell): one undo step.
+you like the song's, run that `change` as one undo step: its actions as the
+`calls` of `batch` over MCP, or as they are in the shell:
+
+```sh
+session do batch --json '{"label": "Ceiling -3", "actions": [ … ]}'
+```
 
 A null test or a mix comparison polls `listen.read_render` (without
 series: a few hundred bytes) until `phase` isn't `running`, then reads the
