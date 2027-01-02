@@ -193,5 +193,8 @@ transport.workspace = true
 midi.workspace = true
 audio.workspace = true
 dsp-core = { workspace = true, features = ["golden"] }
+# Two kits made in the test, one put in the other's place (tests/kit_swap.rs).
+sample-stream.workspace = true
+hound.workspace = true
 # A VST3 through Studio's hosting, sandboxed (tests/vst3_sandboxed.rs).
 test-plugins.workspace = true

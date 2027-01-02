@@ -166,6 +166,10 @@ pub struct RoutingRule {
     pub to: String,
     #[facet(default)]
     pub gain_db: f32,
+    /// Polarity turned over. Written only when it is: a file without it
+    /// reads everywhere.
+    #[facet(default, skip_serializing_if = Option::is_none)]
+    pub invert: Option<bool>,
 }
 
 /// One master-bus FX slot. Same shape as Layer FX slots; runtime deferred.

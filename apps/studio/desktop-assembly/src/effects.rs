@@ -1011,6 +1011,7 @@ fn built_in(
             let controller = std::sync::Arc::new(controller);
             let rate = making.rate.hz();
             let loading = loading.cloned();
+            let another_told = loading.clone();
             let tell = move |spec: &Path, how: Loading| {
                 if let Some(tell) = &loading {
                     tell(spec, how);
@@ -1063,7 +1064,27 @@ fn built_in(
                 }
                 controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
             }
-            made!((controller, processor), collect)
+            let another = (making.rendering == effect_making::Rendering::Live)
+                .then(|| crate::sampler::another(&controller, rate, placement.cloned(), another_told));
+            let kept = std::sync::Arc::clone(&controller);
+            Ok(Made {
+                compressor_meters: None,
+                feeds: None,
+                most_latency: processor::Processor::latency(&processor),
+                processor: Box::new(processor),
+                parameters: Box::new(move |values: &Values| {
+                    controller.set_all(slot_values(values));
+                    controller.collect();
+                    None
+                }),
+                collect: Box::new(move || {
+                    kept.collect();
+                }),
+                chords: None,
+                state: another,
+                strike: None,
+                instance: None,
+            })
         }
         "layers" => layers(block, making, loading.cloned(), placement).map_err(|why| failed(why.to_string())),
         other => Err(Unmade::NoSuchBuiltIn {
@@ -1090,7 +1111,7 @@ fn sampler_source(path: &Path) -> Result<std::path::PathBuf, String> {
 // A pack may finish opening after the user changes the arm switch.
 // Subscribe first, reconcile once, then do nothing until the next change.
 // The worker holds no reference to the controller or the slot.
-fn follow_input(
+pub(crate) fn follow_input(
     bank: &sampler_bank::SamplerBank,
     placement: Option<&std::sync::Arc<effect_making::SamplerPlacement>>,
 ) -> Option<impl FnOnce() + Send + 'static + use<>> {
@@ -1110,7 +1131,7 @@ fn follow_input(
     })
 }
 
-fn instrument(spec: &Path, rate: u32, live: bool) -> Result<sampler_bank::SamplerBank, String> {
+pub(crate) fn instrument(spec: &Path, rate: u32, live: bool) -> Result<sampler_bank::SamplerBank, String> {
     const SLOT: &str = "slot";
     let mut bank = sampler_bank::SamplerBank::new(rate);
     if spec.extension().is_some_and(|kind| kind == "signalpack") {

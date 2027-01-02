@@ -14,13 +14,17 @@ fn Choose() -> Element {
     let screen: Screen = use_context();
     let mut open = screen.align;
     let mut kit = use_signal(|| false);
+    // Samples on the hits already: others are offered, in their place.
+    let swaps = use_hook(|| crate::replace::kit::swap_view::has_samples(&screen.project.peek()));
     let mode = use_signal(|| !samples::groups(&screen.project.peek(), &screen.timeline.peek().presence.tracks).is_empty());
     rsx! {div{style:"position:absolute;inset:0;z-index:800;background:#080a0ec9;display:flex;align-items:center;justify-content:center;",
         crate::dialogs::Escape {close:move |_|open.set(false)}
-        if kit(){crate::replace::kit::view::Panel{}}
+        if kit(){
+            if swaps {crate::replace::kit::swap_view::Panel{}} else {crate::replace::kit::view::Panel{}}
+        }
         else{
             div{style:"display:flex;flex-direction:column;max-width:96%;max-height:96%;gap:6px;overflow:auto;",
-                button{ "data-kit-open":"yes",style:"flex:none;align-self:flex-start;background:#254a75;color:white;border-radius:6px;padding:10px 16px;",onclick:move |_|kit.set(true),"Kit on the hits…"}
+                button{ "data-kit-open":"yes",style:"flex:none;align-self:flex-start;background:#254a75;color:white;border-radius:6px;padding:10px 16px;",onclick:move |_|kit.set(true),if swaps {"Drum samples…"} else {"Kit on the hits…"}}
                 if mode(){samples::Panel{mode}}else{Load{}}
             }
         }

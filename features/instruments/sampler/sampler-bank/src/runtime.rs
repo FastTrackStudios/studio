@@ -655,7 +655,7 @@ impl PresetRuntime {
             edges.push(ResolvedEdge {
                 from,
                 to,
-                gain_lin: db_to_lin(rule.gain_db),
+                gain_lin: db_to_lin(rule.gain_db) * if rule.invert == Some(true) { -1.0 } else { 1.0 },
             });
         }
 
