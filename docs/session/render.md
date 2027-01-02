@@ -123,8 +123,10 @@ Mastering** on a phone.
 - In a browser it's heard the same way once the page plays the song itself
   (Synced, Follow or Full; in Control it says so). A browser has no export of its own.
   A song played on another computer is switched there.
-- A Session from before this reads the song and leaves the section alone in a
-  session folder; a `.session` text that has one it can't read.
+- A Session from before this (API before 1.86) can't open a song that has
+  one, as a `.session` alone or in its folder with its history. It says the
+  song was made with a newer Session and leaves the `.session` as it was.
+  Take the section's effects out and save, and it opens there again.
 
 ## Bouncing a mix with its stems, or the whole set
 
