@@ -2041,6 +2041,13 @@ impl Studio {
         self.picks
     }
 
+    /// Whether `selected` is of a song this window has nothing of yet: its
+    /// copy is empty until the engine's first exchange.
+    pub(crate) fn awaits_song_of(&self, selected: &timeline::Presence) -> bool {
+        let selects = !selected.tracks.is_empty() || !selected.items.is_empty();
+        selects && self.project().tracks.all().is_empty()
+    }
+
     /// `selected` in another of this person's windows, here too. False when
     /// it was already.
     pub(crate) fn take_selection(&mut self, selected: timeline::Presence) -> bool {
