@@ -613,3 +613,16 @@ fn a_chain_replaced_takes_only_what_was_in_it_off_a_macro() {
     };
     assert_eq!(moved(&chains.apply(&replace, there).unwrap()), 2, "effect 4 left, 7 is yet to come");
 }
+
+#[test]
+fn the_master_and_the_mastering_section_are_read_with_nothing_in_them() {
+    let read = |owner| EffectsQuery::GetChain { owner }.answer(&EffectChains::default());
+    for owner in [Owner::Master, Owner::Mastering] {
+        let Ok(EffectsAnswer::Chain { chain }) = read(owner) else {
+            panic!("{owner:?} is in every song")
+        };
+        assert!(chain.lanes.iter().all(|layer| layer.blocks.is_empty()), "{chain:?}");
+    }
+    let track = Owner::Track(track::TrackId(9));
+    assert_eq!(read(track), Err(EffectsError::NoSuchChain { owner: track }));
+}

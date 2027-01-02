@@ -124,7 +124,7 @@ impl Engine {
                 title: title.clone(),
                 place,
                 version: version.clone(),
-                load: to_load(load, part, request),
+                load: to_load(load, part, request, version.mastering.unwrap_or(request.mastering)),
             })
         });
         each.collect()
@@ -325,9 +325,9 @@ fn to_load(
     read: impl FnOnce() -> Result<SongAsItWas, String> + Send + 'static,
     part: Option<setlist::Part>,
     request: &BounceRequest,
+    is_mastered: bool,
 ) -> render_engine::bounce::Load {
     let named = request.stems.then(|| request.buses.clone());
-    let is_mastered = request.mastering;
     Box::new(move || {
         let mut song = read()?;
         song.master_for_album(&setlist::AlbumTrack::default())?;

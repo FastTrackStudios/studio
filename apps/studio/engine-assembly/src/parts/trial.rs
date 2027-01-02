@@ -13,7 +13,7 @@ use action_call::Call;
 use actions::Action;
 
 /// The chain edits a trial may make, beside the mixer's and the routing's.
-const ON_A_CHAIN: [&str; 7] = [
+const ON_A_CHAIN: [&str; 8] = [
     "effects.add_block",
     "effects.remove_block",
     "effects.move_block",
@@ -21,6 +21,7 @@ const ON_A_CHAIN: [&str; 7] = [
     "effects.set_block_parameter",
     "effects.set_block_wet",
     "effects.edit_block",
+    "effect_settings.set_effect_settings",
 ];
 
 /// Whether `action` may be tried: someone who can only listen must never

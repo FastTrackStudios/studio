@@ -130,11 +130,18 @@ impl Engine {
                     serde_json::to_value(&made).map(|changes| serde_json::json!({ "changes": changes, "text": text })),
                 ))
             }
-            Action::Read(ReadAction::GetSetlist { setlist }) => self
-                .setlist_store()
-                .ok_or_else(not_served)
-                .and_then(|store| store.resolve(setlist.clone()).map_err(Refusal::Setlist))
-                .map(|resolved| answer(serde_json::to_value(resolved))),
+            Action::Read(ReadAction::GetSetlist { setlist }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let is_open = || self.performer().is_some_and(|performer| performer.performance().is_some());
+                let the_only_one = || {
+                    let setlists = store.setlists();
+                    let mut each = setlists.setlists();
+                    each.next().filter(|_| each.next().is_none()).map(|only| only.id.clone())
+                };
+                let asked = setlist.clone().or_else(|| if is_open() { None } else { the_only_one() });
+                self.resolved_setlist(asked.as_ref().map(|id| id.0.as_str()), "read.get_setlist")
+                    .map(|resolved| answer(serde_json::to_value(resolved)))
+            }
             Action::Read(ReadAction::GetLibrary { query }) => self.setlist_store().ok_or_else(not_served).map(|store| {
                 let library = store.library();
                 match query {

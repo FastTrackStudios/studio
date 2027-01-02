@@ -78,6 +78,13 @@ impl Engine {
         let before = if_revision.map(|_| state.clone());
         for (step, action) in actions.iter().enumerate() {
             let refused = |why: Refusal| BatchError::Refused { step, why: Box::new(why) };
+            // Worked out on the song as the steps before it left it.
+            if let actions::Action::EffectSettings(asked) = action {
+                let worked_out = self.settings_set(&state, asked).map_err(refused)?;
+                state = state.apply_all(&worked_out.actions).map_err(|why| refused(why.into()))?;
+                did(action, Some(&state));
+                continue;
+            }
             if !action.is_document_edit() {
                 did(action, None);
                 continue;

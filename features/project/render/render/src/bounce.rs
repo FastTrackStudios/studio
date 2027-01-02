@@ -50,6 +50,11 @@ pub struct BounceVersion {
     /// The edits, in order; none for the song as it is.
     #[serde(default)]
     pub change: Vec<action_call::Call>,
+    /// With the song's mastering section or without, whatever the export
+    /// says: the plain mix and its masters in one. As the export when not
+    /// given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mastering: Option<bool>,
 }
 
 /// The most versions one export makes.
@@ -170,7 +175,8 @@ impl BounceRequest {
         {
             return Err(RenderError::TailLevel { db });
         }
-        if self.mastering && !self.mix {
+        let is_mastered = self.each_version().iter().any(|version| version.mastering == Some(true));
+        if is_mastered && !self.mix {
             return Err(RenderError::NothingToMaster);
         }
         if self.versions.len() > MOST_VERSIONS {
@@ -190,18 +196,20 @@ impl BounceRequest {
     }
 
     /// What is made of each song: one version with no name when none is
-    /// asked for, each with all its edits.
+    /// asked for, each with all its edits, and whether it's mastered.
     #[must_use]
     pub fn each_version(&self) -> Vec<BounceVersion> {
         if self.versions.is_empty() {
             return alloc::vec![BounceVersion {
                 name: String::new(),
                 change: self.change.clone(),
+                mastering: Some(self.mastering),
             }];
         }
         let whole = |version: &BounceVersion| BounceVersion {
             name: version.name.trim().to_string(),
             change: self.change.iter().chain(&version.change).cloned().collect(),
+            mastering: Some(version.mastering.unwrap_or(self.mastering)),
         };
         self.versions.iter().map(whole).collect()
     }

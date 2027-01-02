@@ -159,6 +159,46 @@ fn an_export_has_it_when_asked_and_says_which_it_was() {
     assert_eq!((mix.songs[0].mastering, mastered.songs[0].mastering), (false, true));
 }
 
+/// The plain mix and its master in one export, the master's limiter set by
+/// name, as `master-a-song` has it.
+#[test]
+fn one_export_has_the_mix_and_a_master_with_its_settings_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    let before = engine.project.state();
+    let export = |settings: Value| {
+        let limiter = json!({
+            "action": "effects.add_block", "owner": "mastering", "layer": "Main",
+            "block": { "id": "901", "kind": { "signal": "master-limiter" } },
+        });
+        let set = json!({ "action": "effect_settings.set_effect_settings", "slot": 901, "settings": settings });
+        let body = json!({
+            "action": "listen.start_bounce", "sample": "float32", "tail_ms": 0, "tail_until_db": null,
+            "folder": dir.path().join("Out"),
+            "versions": [{ "name": "Mix" }, { "name": "Master", "mastering": true, "change": [limiter, set] }],
+        });
+        call(&engine, body).map(|_| {
+            engine.bounces.wait();
+            engine.bounces.read(None).unwrap()
+        })
+    };
+    let report = export(json!({ "in_gain": "6 dB", "ceiling": -1 })).expect("it starts");
+    let peaks = report.songs.iter().map(|song| {
+        assert_eq!(song.phase, render::BouncePhase::Finished, "{song:?}");
+        (song.mastering, most(&samples(Path::new(&song.files[0].path))))
+    });
+    let [(plain, mix), (mastered, master)] = peaks.collect::<Vec<_>>()[..] else {
+        panic!("{report:?}")
+    };
+    assert_eq!((plain, mastered), (false, true));
+    assert!((mix - 0.1).abs() < 1e-3, "the mix only: {mix}");
+    assert!((master - 0.2).abs() < 5e-3, "6 dB louder: {master}");
+    assert_eq!(engine.project.state(), before, "the song has none of it");
+
+    let refused = export(json!({ "loudness": 3 })).expect_err("no such setting").to_string();
+    assert!(refused.contains("loudness"), "{refused}");
+}
+
 #[test]
 fn it_is_saved_with_the_song_and_is_the_mix_again_when_opened() {
     let dir = tempfile::tempdir().unwrap();
