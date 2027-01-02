@@ -1,4 +1,4 @@
-# Every action, version 1.77
+# Every action, version 1.78
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1860,10 +1860,18 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `list_effects` | FX_LIST: the effects on a track, in chain order. | reads | `track` | 1.0 |
-| `list_effect_parameters` | FX_PARAMS: every parameter of the effect in `slot`, those whose names contain `filter`, a choice's names when `choices`. | reads | `choices`?, `filter`?, `slot` | 1.0 |
+| `list_effect_parameters` | FX_PARAMS: the parameters of the effect in `slot`: what each is at, how far it goes, its unit, its default and (one of ours) what it does. | reads | `changed`?, `choices`?, `filter`?, `slot` | 1.0 |
+| `describe_effect` | What an effect of ours can be set to, in the song or not: each setting's id, what it does, its lowest, highest, unit, default and the names of its choices. | reads | `effect`, `filter`? | 1.78 |
+| `list_effect_kinds` | The kinds of effect of our own, as `describe_effect` and `effects.add_block` call them. | reads |  | 1.78 |
 | `reload_plugin` | FX_RELOAD: swap every instance of a rebuilt bundle, in place, for one of the new build, each keeping its state, place, switches and values, while the transport runs. | changes | `path` | 1.0 |
 | `open_editor` | Open the editor window of the plug-in in `slot` (a sandboxed one's in its own process). | changes | `slot` | 1.0 |
 | `close_editor` | Close the editor window of the plug-in in `slot`. | changes | `slot` | 1.0 |
+
+## effect_settings
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_effect_settings` | Set settings of one of our own effects, as one undo step: all of them or, when one is refused, none. | changes | `settings`, `slot` | 1.78 |
 
 ## workspace
 

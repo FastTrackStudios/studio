@@ -22,6 +22,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Taper, Unit};
@@ -77,6 +79,11 @@ const TIME_SKEW: f64 = 0.5;
 /// number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     alloc::vec![
         Parameter::new(id::GAIN, "Gain", Unit::Decibels, MIN_GAIN_DB, MAX_GAIN_DB, 0.0),
         Parameter::new(id::PAN, "Pan", Unit::Number { decimals: 2 }, -1.0, 1.0, 0.0),

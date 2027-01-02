@@ -12,6 +12,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Unit};
@@ -86,6 +88,11 @@ pub fn engine(algo: f64) -> Algorithm {
 /// number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     alloc::vec![
         Parameter::new(id::SEMITONES, "Semitones", Unit::Semitones, -MAX_SEMITONES, MAX_SEMITONES, 0.0).with_steps(49),
         Parameter::new(

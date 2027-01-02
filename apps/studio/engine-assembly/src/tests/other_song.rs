@@ -350,6 +350,44 @@ fn a_set_is_bounced_in_its_order_while_it_plays_on() {
     assert!(engine.songs_edited().is_empty(), "a song only read isn't kept");
 }
 
+/// Songs asked for by name while another is open: each is as it was when
+/// the export started, and the report says which step of it that was.
+#[test]
+fn an_exported_song_is_as_it_was_at_the_step_the_report_names() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine();
+    let songs: Vec<PathBuf> = (1..=3).map(|n| make_song(&engine, root.path(), n)).collect();
+    let fader = |gain: f64| {
+        let asked = request(serde_json::json!({ "action": "mixer.set_volume", "id": 1, "gain": gain }));
+        engine.run_on(songs[0].to_str().unwrap(), asked)
+    };
+    fader(0.5).expect("edited beside the open song");
+    let asked_at = engine.session.song(&songs[0]).unwrap().unwrap().at();
+    let named: Vec<&str> = [1, 0].iter().map(|n| songs[*n].to_str().unwrap()).collect();
+    let asked = serde_json::json!({
+        "action": "listen.start_bounce", "songs": { "named": named }, "sample": "float32", "tail_ms": 0, "tail_until_db": null,
+        "folder": root.path().join("Out").to_str().unwrap(),
+    });
+    engine.run(request(asked)).expect("it starts");
+    fader(0.25).expect("edited since");
+    engine.bounces.wait();
+    let report = engine.bounces.read(None).unwrap();
+    assert_eq!(report.phase, render::BouncePhase::Finished, "{report:?}");
+    let level = |song: usize| -> f32 {
+        let mut samples = hound::WavReader::open(&report.songs[song].files[0].path)
+            .unwrap()
+            .into_samples::<f32>();
+        samples.nth(RATE as usize / 2).unwrap().unwrap()
+    };
+    // Song 2 holds twice song 1's level, whose fader was at half.
+    assert!((level(0) / level(1) - 4.0).abs() < 0.01, "{} {}", level(0), level(1));
+    assert!(asked_at.revision > 0 && !asked_at.edited_since, "{asked_at:?}");
+    assert_eq!(
+        (report.songs[1].revision, report.songs[1].edited_since),
+        (Some(asked_at.revision), false)
+    );
+}
+
 /// A solo left on and a scrap past `=END` are no part of a bounce, and stay
 /// as they are in the song.
 #[test]

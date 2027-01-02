@@ -10,6 +10,8 @@
 /// tests make effects as Studio does without depending on an assembly.
 #[path = "../../../desktop-assembly/src/effects.rs"]
 pub mod built_in_effects;
+/// Its name in the desktop's own assembly, where `signal.rs` finds it beside it.
+pub use built_in_effects as effects;
 
 #[path = "../../../desktop-assembly/src/rig.rs"]
 pub mod rig;

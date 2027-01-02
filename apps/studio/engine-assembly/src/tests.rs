@@ -20,6 +20,7 @@ mod device;
 mod device_hosts;
 mod ears;
 mod editing;
+mod effect_settings;
 mod effects;
 mod engine;
 mod export;

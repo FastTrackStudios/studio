@@ -287,6 +287,7 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
                 silent: vec!["Brass".into()],
                 missing: vec![],
                 shared: vec!["Lead is #7, not #8".into()],
+                ..BouncedSong::default()
             },
             BouncedSong {
                 title: "Two".into(),

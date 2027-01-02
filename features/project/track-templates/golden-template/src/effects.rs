@@ -124,28 +124,20 @@ pub fn mapping(old: &str) -> Option<&'static Mapping> {
     TABLE.iter().find(|mapping| mapping.old == old)
 }
 
-/// Note values as the rewrite's time-synced parameters number them
-/// (`dsp-core` `time::LABELS`, the order old Studio's plug-ins used too).
-pub const NOTES: [&str; 21] = [
-    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D",
-    "1/32T", "1/64", "1/64D", "1/64T",
-];
-
 /// A setting's value text in the rewrite's words, where old Studio's differ.
 pub fn convert(effect: &str, name: &str, parameter: &Parameter, value: &str) -> String {
-    let steps = matches!(parameter.unit, Unit::Number { decimals: 0 }) && parameter.max == f64::from(NOTES.len() as u32 - 1);
-    if name.ends_with("Div") && steps {
-        // A note value: its place in the list.
-        if let Some(at) = NOTES.iter().position(|note| *note == value) {
-            return at.to_string();
-        }
-    }
     match (effect, value) {
         // A sync switch: on is Sync.
         (_, "Sync") if parameter.unit == Unit::Toggle => "On".into(),
         (_, "Free") if parameter.unit == Unit::Toggle => "Off".into(),
         // The EQ's band shape is spelt as two words.
         ("FTS EQ", "Bandpass") => "Band Pass".into(),
+        // Old Studio's Q is the number the EQ holds, not the Q it reads as
+        // (`eq::Q_SCALE`).
+        ("FTS EQ", q) if name.ends_with(" Q") => match q.trim().parse() {
+            Ok(held) => parameter.shown(held).to_string(),
+            Err(_) => q.into(),
+        },
         // An EQ slope is in steps of 6 dB/oct (`eq::MAX_SLOPE`: 6 is 36 dB/oct).
         ("FTS EQ", slope) if name.ends_with("Slope") && slope.ends_with("dB/oct") => {
             let db: f64 = slope.trim_end_matches("dB/oct").trim().parse().unwrap_or(12.0);

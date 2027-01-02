@@ -15,6 +15,11 @@
 //!   the taper and snapped to the steps.
 //! - [`Parameter::text`] and [`Parameter::parse`]: a plain value as a person
 //!   reads it, and back. Each reads what the other prints.
+//!   [`Parameter::shown`] and [`Parameter::held`] go between the same two
+//!   numbers without the words: 35 (%) and 0.35, a Q of 0.71 and the 1.0 the
+//!   EQ holds for it ([`Reading`]).
+//! - [`Parameter::about`]: what it does, in a line, for whoever can't see the
+//!   face. Written beside the list it's in ([`described`]).
 //! - [`Address`]: **which** parameter, anywhere in a project: who holds it
 //!   ([`Holder`]: a track's strip, a send, an item, the master, an effect
 //!   slot, the project, the lighting and video systems) and its id there.
@@ -41,6 +46,7 @@ pub use self::automated::Automated;
 pub use self::catalogue::{Catalogue, Resolution, Unresolved};
 
 use alloc::{
+    borrow::Cow,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -310,6 +316,45 @@ pub enum Taper {
     SymmetricalSkewed { factor: f64, center: f64 },
 }
 
+/// How a plain value stands to the number a person reads and types, where
+/// that isn't the unit's own doing (a percent's is). What is held, saved and
+/// played is always the plain value: this is only how it's said.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reading {
+    /// The same number.
+    #[default]
+    AsHeld,
+    /// The number read is the plain value times this: the EQ holds √2 times
+    /// the Q its window shows, so its Q is read times 1/√2.
+    Times(f64),
+    /// The plain value, 0 to 1, is a place between these two (both above 0),
+    /// even in ratio: a rate knob read in Hz.
+    Between { low: f64, high: f64 },
+}
+
+impl Reading {
+    /// The number a person reads for `plain`.
+    fn read(self, plain: f64) -> f64 {
+        match self {
+            Reading::AsHeld => plain,
+            Reading::Times(factor) => plain * factor,
+            Reading::Between { low, high } => low * maths::exp(plain * maths::ln(high / low)),
+        }
+    }
+
+    /// The plain value a person means by `read`. A number with no place
+    /// between two ends (zero or less) is below the lower one.
+    fn plain(self, read: f64) -> f64 {
+        match self {
+            Reading::AsHeld => read,
+            Reading::Times(factor) => read / factor,
+            Reading::Between { .. } if read <= 0.0 => -1.0,
+            Reading::Between { low, high } => maths::ln(read / low) / maths::ln(high / low),
+        }
+    }
+}
+
 /// Whether a parameter moves smoothly or in whole steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -346,7 +391,61 @@ pub struct Parameter {
     /// [`text`]: Parameter::text
     #[serde(default)]
     pub own_text: bool,
+    /// What it does, in one line, with what its ends or its odd values mean
+    /// (`0 is off`). Empty where nobody has said: a hosted plug-in's.
+    #[serde(default, skip_serializing_if = "str::is_empty")]
+    pub about: Cow<'static, str>,
+    /// How a plain value is read and typed.
+    #[serde(default, skip_serializing_if = "Parameter::read_as_held")]
+    pub reading: Reading,
 }
+
+/// `all`, each with what `about` says of its id. Parameters numbered alike are
+/// described once: `gain_3` is asked for as it is, then as `gain_#`, and
+/// `mod_step_2_1` as `mod_step_#_#`. One `about` doesn't know (it answers
+/// nothing) keeps an empty text, which an effect's own test refuses.
+#[must_use]
+pub fn described(mut all: Vec<Parameter>, about: impl Fn(&str) -> &'static str) -> Vec<Parameter> {
+    for parameter in &mut all {
+        let ParameterId::Name(id) = &parameter.id else { continue };
+        let said = match about(id) {
+            "" => about(&unnumbered(id)),
+            said => said,
+        };
+        parameter.about = Cow::Borrowed(said);
+    }
+    all
+}
+
+/// `id` with every number at its end written `#`: `mod_step_2_1` is
+/// `mod_step_#_#`. What one line about many of a kind is found by.
+#[must_use]
+pub fn unnumbered(id: &str) -> String {
+    let mut stem = id;
+    let mut numbers = 0;
+    while let Some((before, number)) = stem.rsplit_once('_')
+        && !number.is_empty()
+        && number.bytes().all(|digit| digit.is_ascii_digit())
+    {
+        stem = before;
+        numbers += 1;
+    }
+    let mut pattern = String::from(stem);
+    for _ in 0..numbers {
+        pattern.push_str("_#");
+    }
+    pattern
+}
+
+/// The note values a synced time picks from, longest first, each plain, then
+/// dotted, then a triplet: `dsp_core::time::MusicalTime::ALL` by name.
+pub const NOTE_VALUES: [&str; 21] = [
+    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D",
+    "1/32T", "1/64", "1/64D", "1/64T",
+];
+
+/// The level a gain of nothing is shown at, dB: that and under is silence.
+pub const SILENCE_DB: f64 = -150.0;
 
 fn yes() -> bool {
     true
@@ -388,6 +487,8 @@ impl Parameter {
             steps: Steps::Continuous,
             automatable: true,
             own_text: false,
+            about: Cow::Borrowed(""),
+            reading: Reading::AsHeld,
         }
     }
 
@@ -417,6 +518,74 @@ impl Parameter {
         Parameter {
             steps: Steps::Count(steps),
             ..self
+        }
+    }
+
+    /// With what it does, in a line.
+    pub fn with_about(self, about: impl Into<Cow<'static, str>>) -> Parameter {
+        Parameter {
+            about: about.into(),
+            ..self
+        }
+    }
+
+    /// Read and typed by `reading`.
+    pub fn with_reading(self, reading: Reading) -> Parameter {
+        Parameter { reading, ..self }
+    }
+
+    fn read_as_held(reading: &Reading) -> bool {
+        *reading == Reading::AsHeld
+    }
+
+    /// The number a person reads for `plain`, in [`unit_text`]: 35 for a
+    /// percent's 0.35, decibels for a gain, the real Q of an EQ. Of a choice,
+    /// its place in the list, from 0; of a toggle 0 or 1.
+    ///
+    /// [`unit_text`]: Parameter::unit_text
+    #[must_use]
+    pub fn shown(&self, plain: f64) -> f64 {
+        let value = self.reading.read(plain);
+        match self.unit {
+            Unit::Percent | Unit::Balance => value * 100.0,
+            Unit::Gain if value <= 0.0 => SILENCE_DB,
+            Unit::Gain => maths::decibels(value),
+            _ => value,
+        }
+    }
+
+    /// The plain value a person means by the number `shown`: what
+    /// [`shown`](Self::shown) makes, back. Not held in range.
+    #[must_use]
+    pub fn held(&self, shown: f64) -> f64 {
+        let value = match self.unit {
+            Unit::Percent | Unit::Balance => shown / 100.0,
+            Unit::Gain if shown <= SILENCE_DB => 0.0,
+            Unit::Gain => maths::gain(shown),
+            _ => shown,
+        };
+        self.reading.plain(value)
+    }
+
+    /// What [`shown`](Self::shown)'s number is in: `dB`, `Hz`, `%`; `choice`
+    /// and `switch` for those, nothing for a bare number.
+    #[must_use]
+    pub fn unit_text(&self) -> &str {
+        match &self.unit {
+            Unit::Number { .. } => "",
+            Unit::Decibels | Unit::Gain => "dB",
+            Unit::Hertz => "Hz",
+            Unit::Seconds => "s",
+            Unit::Milliseconds => "ms",
+            Unit::Percent => "%",
+            Unit::Ratio => ":1",
+            Unit::Semitones => "st",
+            Unit::Degrees => "°",
+            Unit::Beats => "beats",
+            Unit::Balance => "% (left below 0, right above)",
+            Unit::Choice(_) => "choice",
+            Unit::Toggle => "switch",
+            Unit::Other(unit) => unit,
         }
     }
 
@@ -552,7 +721,7 @@ impl Parameter {
     /// `250.0 ms`, `50.0 %`, `On`, a choice's name. [`parse`](Self::parse)
     /// reads it back.
     pub fn text(&self, plain: f64) -> String {
-        let value = self.clamp(plain);
+        let value = self.reading.read(self.clamp(plain));
         match &self.unit {
             Unit::Number { decimals } => format!("{value:.prec$}", prec = usize::from(*decimals)),
             Unit::Decibels => format!("{value:.1} dB"),
@@ -579,6 +748,12 @@ impl Parameter {
     /// The plain value `text` names: what [`text`](Self::text) prints, with
     /// or without its unit, any case. Held in range and on a step.
     pub fn parse(&self, text: &str) -> Result<f64, ParameterError> {
+        self.read(text).map(|value| self.clamp(value))
+    }
+
+    /// [`parse`](Self::parse) as it was written, in range or not: for
+    /// whoever would rather refuse a value than move it.
+    pub fn read(&self, text: &str) -> Result<f64, ParameterError> {
         let refused = || ParameterError::Unreadable {
             name: self.name.clone(),
             text: text.into(),
@@ -620,7 +795,7 @@ impl Parameter {
             Unit::Other(unit) => number(strip_suffix(t, unit).unwrap_or(t)),
             Unit::Number { .. } => number(t),
         };
-        value.map(|value| self.clamp(value)).ok_or_else(refused)
+        value.map(|value| self.reading.plain(value)).ok_or_else(refused)
     }
 }
 

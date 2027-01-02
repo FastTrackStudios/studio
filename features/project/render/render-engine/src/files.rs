@@ -332,6 +332,16 @@ pub fn read_float(path: &Path) -> Result<Vec<f32>, ListenError> {
         .map_err(|why| failed(why.to_string()))
 }
 
+/// Whether points were rendered in one pass ([`tapped`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OnePass {
+    Written,
+    /// The mix can't tap them: nothing was written.
+    Cant {
+        why: String,
+    },
+}
+
 /// How many frames a one-pass render plays between reading its taps.
 pub const TAPPED_CHUNK: usize = 48_000;
 
@@ -339,8 +349,7 @@ pub const TAPPED_CHUNK: usize = 48_000;
 /// the mix (each point tapped in time with it, as REAPER renders stems),
 /// each written as its path in `paths` (32-bit float stereo WAV, whole or
 /// not at all), at the mix's rate; and the master that pass played, as
-/// `master` when it's given. `Ok(false)`: the mix can't tap them, and
-/// nothing was written.
+/// `master` when it's given (without it, only what the points hear plays).
 ///
 /// # Errors
 ///
@@ -352,12 +361,13 @@ pub fn tapped(
     frames: u64,
     paths: &[PathBuf],
     master: Option<&Path>,
-) -> Result<bool, ListenError> {
+) -> Result<OnePass, ListenError> {
     // A mix that can't tap them (a point inside Signal, a mix with no
     // taps) has each rendered alone.
     let upto = from + frames as f64 / f64::from(mix.rate());
-    let Ok(mut mixing) = mix.start_tapped(points, from, upto, TAPPED_CHUNK) else {
-        return Ok(false);
+    let mut mixing = match mix.start_tapped(points, master.is_some(), from, upto, TAPPED_CHUNK) {
+        Ok(mixing) => mixing,
+        Err(why) => return Ok(OnePass::Cant { why }),
     };
     let failed = |path: &Path, why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
@@ -419,7 +429,7 @@ pub fn tapped(
             let _ = std::fs::remove_file(part);
         }
     }
-    written.map(|()| true)
+    written.map(|()| OnePass::Written)
 }
 
 /// The first of `paths` that would take the place of a sound file the song
