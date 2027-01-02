@@ -107,7 +107,9 @@ impl Engine {
             }
             render::Hears::Point { point } => check(point.track)?,
         }
-        let after = self.tried_on(song, request.change).map_err(failed)?;
+        let after = self
+            .tried_on(song, request.change)
+            .map_err(|why| ListenError::Failed { why })?;
         render_engine::compare::compare(frozen, |copy| copy.state = after, span, source, request.inline, &self.jobs)
     }
 
