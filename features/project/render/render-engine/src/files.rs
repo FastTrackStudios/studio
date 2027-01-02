@@ -543,10 +543,14 @@ pub(crate) fn unwritten(folder: &Path, why: ListenError) -> ListenError {
 }
 
 /// Whether a file can be made in `folder`, found out by making one.
-fn takes_files(folder: &Path) -> std::io::Result<()> {
+pub(crate) fn takes_files(folder: &Path) -> std::io::Result<()> {
     let trial = folder.join(format!(".render-{}", std::process::id()));
     std::fs::File::create(&trial)?;
-    std::fs::remove_file(trial)
+    match std::fs::remove_file(trial) {
+        // Another render finding out the same has taken it away: it was made.
+        Err(why) if why.kind() == ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
 }
 
 /// Every file `request` makes of the song as it is, in order.

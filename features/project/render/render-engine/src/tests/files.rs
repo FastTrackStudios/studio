@@ -648,3 +648,20 @@ fn rendered_points_say_how_they_were_rendered() {
     // One alone has nothing to be apart from.
     assert_eq!(points(&[1], None).apart, None);
 }
+
+/// Two renders asked for at once look at the same folder: neither says it
+/// can't be written to for the other's having looked.
+#[test]
+fn a_folder_looked_at_by_several_renders_at_once_takes_files() {
+    let dir = tempfile::tempdir().unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..500 {
+                    crate::files::takes_files(dir.path()).expect("it takes files");
+                }
+            });
+        }
+    });
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing left there");
+}
