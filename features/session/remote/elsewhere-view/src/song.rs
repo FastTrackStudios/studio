@@ -189,6 +189,19 @@ impl Song {
         self.into.clear();
         self.lost = self.link.unheard;
         self.is_down = false;
+        self.listens(None);
+    }
+
+    /// Whether somebody listens there, as that computer said last.
+    #[must_use]
+    pub fn listening(&self) -> Option<home_machine::desk::Listening> {
+        self.far.listening()
+    }
+
+    /// Nothing disturbs the sound there from now on, or no more; none only
+    /// asks how it is. One that isn't reached stays as it was.
+    pub fn listens(&self, on: Option<bool>) {
+        let _: bool = self.way.say(Say::Listening { on });
     }
 
     /// The line went: what's changed from now on waits here for it.

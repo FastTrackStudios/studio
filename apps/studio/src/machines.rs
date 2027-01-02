@@ -637,6 +637,11 @@ impl Machines {
                     visit.journey.listen(listens);
                 }
             }
+            Do::Undisturbed { on } => {
+                if let Some(visit) = self.visit() {
+                    visit.arrives.engine.listen(on);
+                }
+            }
             Do::Look { key } => apart(move || {
                 let looked = machines.look(&key);
                 machines.say(looked);
@@ -935,6 +940,7 @@ impl Visit {
             round_trip_ms: ms(sound.round_trip),
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, self.rate)),
+            listening: self.arrives.engine.listening().filter(|_| self.arrives.is_inside()),
             waiting: self.arrives.waiting.load(Ordering::Relaxed),
             converted: (sound.rate != 0 && sound.rate != self.rate).then_some((sound.rate, self.rate)),
         }

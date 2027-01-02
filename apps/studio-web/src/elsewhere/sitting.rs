@@ -293,6 +293,13 @@ impl Sitting {
                 }
                 self.tell();
             }
+            Do::Undisturbed { on } => {
+                if let Some(at) = self.at()
+                    && let Some(taken) = &at.now.borrow().song
+                {
+                    taken.there.song.borrow().listens(Some(on));
+                }
+            }
         }
     }
 
@@ -948,6 +955,7 @@ impl Computer {
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, 0)),
             converted: None,
+            listening: now.song.as_ref().and_then(|taken| taken.there.song.borrow().listening()),
             waiting: now.song.as_ref().map_or(0, |taken| taken.there.song.borrow().waiting()),
         }
     }

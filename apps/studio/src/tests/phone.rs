@@ -21,6 +21,7 @@
 mod arrange;
 mod effects;
 mod elsewhere;
+mod listening;
 mod mastering;
 
 use std::path::{Path, PathBuf};

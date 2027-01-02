@@ -330,6 +330,14 @@ impl House for Here {
         self.engine.levels().measure_master_afresh();
     }
 
+    fn listening(&self) -> bool {
+        self.engine.show_mode().listening.is_some()
+    }
+
+    fn listen(&self, on: bool) {
+        self.engine.listening_now(on);
+    }
+
     fn save(&self) {
         let saved = self.engine.run(actions::Request {
             by: Author::LOCAL,

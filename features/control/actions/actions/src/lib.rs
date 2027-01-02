@@ -318,7 +318,7 @@ pub enum ActionError {
     /// Somebody listens (`show_mode::Listening`): what an agent would change
     /// isn't ([`Entry::leaves_the_sound`]), and a listen that waited its minute isn't either.
     #[error(
-        "somebody is listening, and {name} waits until the owner switches that off in the app (the status list, F8): \
+        "somebody is listening, and {name} waits until the owner switches that off in the app (the status list, F8, or More on a phone): \
          no agent can. Reading is fine; \
          listen.start_render and listen.start_bounce wait in the queue by themselves"
     )]

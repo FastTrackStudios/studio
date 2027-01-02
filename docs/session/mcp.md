@@ -222,7 +222,10 @@ MP3, AAC or Ogg. A reference is for judging by. Nothing here changes the song,
 and nothing makes a mix follow a reference's curve.
 
 **While somebody listens.** `show_mode_start_listening` says that somebody
-listens, here or on a phone; the app's status list (F8) has the same switch.
+listens, here or on a phone. The app has the same switch: in the status list
+(F8), under **More** on a phone, and beside the line on a web page connected to
+the computer that plays. Whichever switched it, all of them show it, and a
+phone that drops off leaves it on.
 Only the owner ends a listening the owner switched on, in the app: an agent's
 `show_mode_stop_listening` ends one an agent began, and is refused otherwise.
 `read_get_show_mode` answers `listening` with since when, and `by_agent`.

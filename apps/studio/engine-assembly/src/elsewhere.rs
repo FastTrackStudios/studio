@@ -29,7 +29,7 @@ use std::{
 use actions::{Action, ActionError, Refusal};
 use audio::AudioBuffer;
 use home_machine::{
-    desk::{Hand, News, Say},
+    desk::{Hand, Listening, News, Say},
     effects::{Feeds, Looks, Question, Reading},
     heard::Far,
 };
@@ -171,6 +171,19 @@ impl Elsewhere {
 
     pub(crate) fn measure_afresh(&self) {
         self.with(|now| now.away.say(Say::MeasureAfresh));
+    }
+
+    /// Whether somebody listens at home: none while the song is here, and
+    /// until home says.
+    fn listening(&self) -> Option<Listening> {
+        self.with(|now| now.far.listening()).flatten()
+    }
+
+    /// The owner listens at home, or no more, as home is told from here; none
+    /// only asks how it is. True when the song is there.
+    fn listens(&self, on: Option<bool>) -> bool {
+        // Not reached: it's as it was there, and home says so once it's back.
+        self.with(|now| now.away.say(Say::Listening { on })).is_some()
     }
 }
 
@@ -353,6 +366,7 @@ impl crate::Engine {
     /// [`come_home`](Self::come_home).
     pub fn go_elsewhere(&self, away: Arc<dyn Away>) {
         self.elsewhere.set(Some(away));
+        self.elsewhere.listens(None);
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).go_elsewhere();
         self.say_to_device(Word::There(None));
     }
@@ -445,6 +459,26 @@ impl crate::Engine {
             now.far.starts_again();
             now.looks.starts_again();
         });
+        self.elsewhere.listens(None);
+    }
+
+    /// Whether somebody listens where the song plays, here or at home, and
+    /// whether that's this device's to switch; none until home says.
+    #[must_use]
+    pub fn listening(&self) -> Option<Listening> {
+        if self.is_elsewhere() {
+            self.elsewhere.listening()
+        } else {
+            let on = self.show_mode().listening.is_some();
+            Some(Listening { on, may: true })
+        }
+    }
+
+    /// The person at this device listens, or no more, wherever the song plays.
+    pub fn listen(&self, on: bool) {
+        if !self.elsewhere.listens(Some(on)) {
+            self.listening_now(on);
+        }
     }
 
     /// Home says how things are there.

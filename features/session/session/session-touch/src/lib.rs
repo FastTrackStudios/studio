@@ -37,6 +37,7 @@ mod stack;
 pub mod strip;
 pub mod strips;
 pub mod symbol;
+mod undisturbed;
 pub mod undo;
 
 use dioxus::prelude::*;
@@ -57,6 +58,7 @@ use mix_wave::Shapes;
 use sheet::Sheets;
 pub use strip::Browsing;
 use strip::Fx;
+pub use undisturbed::{Undisturbed, UndisturbedSwitch};
 
 const STYLE: &str = concat!(include_str!("../assets/touch.css"), include_str!("../assets/rack.css"));
 
@@ -335,7 +337,7 @@ pub fn TouchSession(
     rsx! {
         Look {}
         div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{page_name}",
-            bars::Top { on_back, width, tools:slots.tools.clone() }
+            bars::Top { on_back, width, listening: options.undisturbed.as_ref().is_some_and(|undisturbed| undisturbed.on), tools:slots.tools.clone() }
             far::Cut { down }
             // The line down says so itself.
             if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }

@@ -60,6 +60,12 @@ pub enum Say {
     Strip {
         point: Option<StripPoint>,
     },
+    /// Somebody listens there from now on, or no more; none only asks. From
+    /// then on this desk is told ([`News::Listening`]), whoever switches it.
+    /// Nothing of it ends with this desk's line.
+    Listening {
+        on: Option<bool>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -113,6 +119,17 @@ pub enum News {
         point: StripPoint,
         reading: StripReading,
     },
+    /// Whether somebody listens there, so that nothing disturbs the sound.
+    /// Only a desk that said [`Say::Listening`] is told.
+    Listening(Listening),
+}
+
+/// Somebody listens there, so that nothing disturbs the sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listening {
+    pub on: bool,
+    /// This device may switch it: it's one of the owner's.
+    pub may: bool,
 }
 
 /// Only a single control travels while a finger is down. The document
@@ -387,6 +404,12 @@ pub trait House: Send + Sync + 'static {
     /// The device's clock, and every meter.
     fn levels(&self) -> (u64, Levels, Vec<(TrackId, Levels)>);
     fn measure_afresh(&self);
+    /// Whether somebody listens there, so that nothing disturbs the sound.
+    fn listening(&self) -> bool {
+        false
+    }
+    /// The owner listens, or no more, from one of their devices.
+    fn listen(&self, _on: bool) {}
     fn save(&self);
     fn hand(&self, on: Address, does: Hand);
     /// The window's gone: whatever its hands held, they don't any more.

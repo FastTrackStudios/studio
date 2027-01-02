@@ -1,6 +1,6 @@
 //! That computer, and the line to it, in words.
 
-use home_machine::desk::Offered;
+use home_machine::desk::{Listening, Offered};
 use serde::Serialize;
 
 /// The other computer, looked at or being sat at.
@@ -36,6 +36,9 @@ pub struct There {
     pub converted: Option<(u32, u32)>,
     /// Steps made here that wait for the line.
     pub waiting: u32,
+    /// Somebody listens there; none until it says, and from one that's too
+    /// old to.
+    pub listening: Option<Listening>,
 }
 
 impl There {
@@ -121,6 +124,7 @@ impl There {
             rates_differ: None,
             converted: None,
             waiting: 0,
+            listening: None,
         }
     }
 }
@@ -207,6 +211,7 @@ pub(crate) mod tests {
             rates_differ: None,
             converted: None,
             waiting: 0,
+            listening: None,
         }
     }
 

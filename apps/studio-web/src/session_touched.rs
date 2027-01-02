@@ -515,6 +515,7 @@ pub fn TouchedSession(
             ..mode
         });
     });
+    let quiet = line;
     let asks = line;
     let again = use_callback(move |()| {
         let Some((known, on)) = &asks else { return };
@@ -624,7 +625,11 @@ pub fn TouchedSession(
             }
         }
     });
+    let undisturbed = quiet
+        .as_ref()
+        .and_then(|(known, on)| crate::elsewhere::undisturbed(known.read().there.as_ref()?, *on));
     let options = session_touch::Options {
+        undisturbed,
         mastering: played.mastering.is_some().then(|| session_touch::Mastering {
             through: mastered().0,
             louder_db: mastered().1,
