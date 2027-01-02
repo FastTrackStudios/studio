@@ -510,5 +510,9 @@ name = "mix"
 harness = false
 
 [[bench]]
+name = "short_renders"
+harness = false
+
+[[bench]]
 name = "ignition"
 harness = false

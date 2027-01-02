@@ -2,8 +2,8 @@
 //! window edits a copy of its own and sends it, so an edit is on its way for
 //! a moment, while a history step is open or sharing is paused for as long
 //! as that is, and one worked out off the window's frames isn't even in its
-//! copy. Whoever writes the song down takes all of that in first, straight
-//! from the copies.
+//! copy. Whoever writes the song down, or renders it, takes all of that in
+//! first, straight from the copies.
 
 #[allow(unused_imports)]
 use crate::*;
@@ -148,6 +148,15 @@ impl Engine {
         match document {
             Some(document) => self.session.receive_of(document, vec![missing]).map(drop),
             None => self.session.receive(vec![missing]),
+        }
+    }
+
+    /// Before the song is rendered or listened to: what whoever asks sees in
+    /// their window is in it, a step still open and an edit on its way too.
+    /// Never waits: it may be the window's own thread that asks.
+    pub(crate) fn take_in_what_is_heard(&self) {
+        if !self.take_in_windows(Duration::ZERO) {
+            tracing::warn!("rendered without an edit still being worked out in a window");
         }
     }
 

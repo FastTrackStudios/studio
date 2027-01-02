@@ -328,6 +328,16 @@ pub struct BouncedSong {
     pub title: String,
     #[serde(flatten)]
     pub phase: BouncePhase,
+    /// The step of the song's history that was exported: the last there was
+    /// when the song was read, which `restore_history` goes back to. None
+    /// until it's read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
+    /// Whether the files have edits made after that step too: what a window
+    /// does is in the song and listed as no step of its own, and a step
+    /// still open isn't listed yet.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub edited_since: bool,
     pub files: Vec<BouncedFile>,
     /// Buses nothing was heard of, so no file was written.
     #[serde(default)]

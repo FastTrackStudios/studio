@@ -71,7 +71,10 @@ impl EngineMixdown {
     /// The song as it is now, kept: what's done to it, or which song is
     /// open, doesn't change what this plays.
     pub(crate) fn as_it_is(&self) -> SongAsItWas {
+        let mut at = self.session.at();
         let state = self.project.state();
+        // Edited as it was read: it may have that too.
+        at.edited_since |= self.session.at() != at;
         let (plugins, tuner) = if self.live {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             (mix.plugin_states(), Some(mix.tuner.clone()))
@@ -87,6 +90,7 @@ impl EngineMixdown {
             media: self.folder(),
             session: self.session.folder(),
             state,
+            at,
             plugins,
             tuner,
             as_played: false,
@@ -103,13 +107,13 @@ impl EngineMixdown {
     pub(crate) fn song_in(&self, folder: &Path) -> Result<SongAsItWas, String> {
         let is_open = || self.session.folder().is_some_and(|open| crate::parts::songs::same(&open, folder));
         for _ in 0..3 {
-            let state = match self.session.song_state(folder).map_err(|why| why.to_string())? {
-                Some(state) => state,
+            let (state, at) = match self.session.song_state(folder).map_err(|why| why.to_string())? {
+                Some(read) => read,
                 None => {
-                    let state = is_open().then(|| self.project.state());
+                    let read = is_open().then(|| (self.project.state(), self.session.at()));
                     // Another opened meanwhile: that was its project.
-                    let Some(state) = state.filter(|_| is_open()) else { continue };
-                    state
+                    let Some(read) = read.filter(|_| is_open()) else { continue };
+                    read
                 }
             };
             return Ok(SongAsItWas {
@@ -121,6 +125,7 @@ impl EngineMixdown {
                 media: folder.display().to_string(),
                 session: Some(folder.to_path_buf()),
                 state,
+                at,
                 plugins: Vec::new(),
                 tuner: None,
                 as_played: false,
@@ -143,6 +148,8 @@ pub(crate) struct SongAsItWas {
     /// Its session's folder, when it has one.
     session: Option<PathBuf>,
     pub(crate) state: ProjectState,
+    /// Where that is in its history.
+    pub(crate) at: session_history::SongAt,
     /// What its instances held, for the copies' own.
     plugins: Vec<(crate::Effect, plugin_host::State)>,
     tuner: Option<crate::TunerRef>,
@@ -623,25 +630,32 @@ pub(crate) fn sounding(state: ProjectState, from: f64, upto: f64) -> ProjectStat
     state.apply_all(&elsewhere).unwrap_or(state)
 }
 
-/// The items and effects on tracks `heard` silences by the mixer's own
-/// solo rule ([`mixer::Mixer::passes`]), taken out of the copy: what can't
-/// be heard is never loaded or hosted. A copy's players load every item's media whole (it
-/// renders offline, never streaming), so a listen to one point of a
-/// 24-track song read all 24 files first: 8.6 s for a 10 s listen. A track
-/// in `tapped` keeps its own: a tap before its fader hears it all the same.
-fn silent_items(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId]) -> Vec<ProjectAction> {
-    let Ok(after) = state.apply_all(heard) else { return Vec::new() };
-    let Some(passes) = after.mixer.passes(&after.tracks, &after.routing) else {
-        return Vec::new();
+/// The tracks `heard` silences by the mixer's own solo rule
+/// ([`mixer::Mixer::passes`]). One in `tapped` isn't: a tap before its
+/// fader hears it all the same.
+fn silenced(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId]) -> BTreeSet<TrackId> {
+    let Ok(after) = state.apply_all(heard) else {
+        return BTreeSet::new();
     };
-    let off: std::collections::HashSet<TrackId> = after
+    let Some(passes) = after.mixer.passes(&after.tracks, &after.routing) else {
+        return BTreeSet::new();
+    };
+    after
         .tracks
         .all()
         .iter()
         .zip(&passes)
         .filter(|(track, pass)| **pass == mixer::Pass::Off && !tapped.contains(&track.id))
         .map(|(track, _)| track.id)
-        .collect();
+        .collect()
+}
+
+/// The items and effects on the tracks `off`, taken out of the copy: what
+/// can't be heard is never loaded or hosted. A copy's players load every
+/// item's media whole (it renders offline, never streaming), so a listen to
+/// one point of a 24-track song read all 24 files first: 8.6 s for a 10 s
+/// listen.
+fn emptied(state: &ProjectState, off: &BTreeSet<TrackId>) -> Vec<ProjectAction> {
     let mut actions: Vec<ProjectAction> = state
         .items
         .all()
@@ -650,7 +664,7 @@ fn silent_items(state: &ProjectState, heard: &[ProjectAction], tapped: &[TrackId
         .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
         .collect();
     // Nor their effects hosted: a plug-in on a silent track is made, loaded and run for nothing.
-    for track in &off {
+    for track in off {
         effects_out(state, Chain::Track(*track), 0, &mut actions);
     }
     actions
@@ -762,8 +776,8 @@ impl Mixing for Copy {
 
 impl SongAsItWas {
     /// A copy of the song playing from `from` to `upto`, hearing `hears`,
-    /// with taps on `tapped`.
-    fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId]) -> Result<Copy, String> {
+    /// with taps on `tapped`; `mix` no: only what those taps hear.
+    fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId], mix: bool) -> Result<Copy, String> {
         let (from, before) = run_up(from, self.config.rate.hz());
         let state = sounding(self.state.clone(), from, upto);
         // The live engine's plug-in host, and what its instances held:
@@ -835,13 +849,21 @@ impl SongAsItWas {
         // No video part: only the copy's sound is kept, and a render would
         // wait for every picture of the song.
         copy.engine.media_in(Path::new(&self.media));
-        let mut actions = state.building_actions();
         let mut heard = hearing(&state, hears)?;
         if !tapped.is_empty() {
             // A point asked for is written whatever is soloed.
             heard.extend(nothing_soloed(&state));
         }
-        actions.extend(silent_items(&state, &heard, tapped));
+        let mut off = silenced(&state, &heard, tapped);
+        let mut unheard = Vec::new();
+        if !mix {
+            let feeding = crate::quiet::tracks_feeding(&state, tapped);
+            off.extend(state.tracks.all().iter().map(|track| track.id).filter(|id| !feeding.contains(id)));
+            effects_out(&state, Chain::Master, 0, &mut unheard);
+        }
+        unheard.extend(emptied(&state, &off));
+        // Before the copy is built, so what's taken out is never in it.
+        let mut actions = state.apply_all(&unheard).map_err(|why| why.to_string())?.building_actions();
         actions.extend(heard);
         copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
         copy.engine.load_plugin_states(self.plugins.clone());
@@ -988,6 +1010,33 @@ fn song_of(state: &ProjectState, session: Option<PathBuf>, media: String) -> Son
     }
 }
 
+/// The file at `path` (from `folder`, or whole), interleaved stereo at `rate`.
+fn sound_file(folder: &Path, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+    use media::MediaStore as _;
+    let best = media_store::Quality::Best;
+    let store = media_store::FileStore::new(time::SampleRate::constant(rate)).qualities(best, best);
+    store.set_folder(folder.to_string_lossy().into_owned());
+    let id = media::MediaId::from(path);
+    let unread = |why: media::MediaError| format!("{path}: {why}");
+    // Its header first: an hour of sound isn't decoded to be refused.
+    let header = store.read(id.clone()).map_err(unread)?;
+    let seconds = header.frames() as f64 / f64::from(header.rate().max(1));
+    if seconds > render::MAX_SOUND_S {
+        return Err(format!(
+            "{path} is {:.0} minutes long: at most {:.0}",
+            seconds / 60.0,
+            render::MAX_SOUND_S / 60.0
+        ));
+    }
+    if !(1..=2).contains(&header.channels()) {
+        return Err(format!("{path} has {} channels: compare a mono or stereo file", header.channels()));
+    }
+    store.load(id.clone()).map_err(unread)?;
+    let audio = store.audio(id).ok_or_else(|| format!("{path}: nothing was read"))?;
+    let (left, right) = (audio.channel(0), audio.channel(audio.channel_count() - 1));
+    Ok(left.iter().zip(right).flat_map(|(l, r)| [*l, *r]).collect())
+}
+
 impl Mixdown for EngineMixdown {
     fn rate(&self) -> u32 {
         self.config.rate.hz()
@@ -1016,12 +1065,25 @@ impl Mixdown for EngineMixdown {
         !matches!(state.mixer.solo_mode, mixer::SoloMode::Pfl | mixer::SoloMode::Afl) && state.mixer.soloing()
     }
 
+    /// Any file the app plays, in a store of its own (nothing loaded into
+    /// playback's).
+    fn sound_file(&self, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+        sound_file(Path::new(&self.song().folder), path, rate)
+    }
+
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {
         self.as_it_is().start(hears, from, upto)
     }
 
-    fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
-        self.as_it_is().start_tapped(points, from, upto, keep)
+    fn start_tapped(
+        &self,
+        points: &[render::Point],
+        mix: bool,
+        from: f64,
+        upto: f64,
+        keep: usize,
+    ) -> Result<Box<dyn render::TappedMixing>, String> {
+        self.as_it_is().start_tapped(points, mix, from, upto, keep)
     }
 }
 
@@ -1035,14 +1097,22 @@ impl Mixdown for SongAsItWas {
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {
-        Ok(Box::new(self.copy(hears, (from, upto), &[])?))
+        Ok(Box::new(self.copy(hears, (from, upto), &[], true)?))
     }
 
-    fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
+    fn start_tapped(
+        &self,
+        points: &[render::Point],
+        mix: bool,
+        from: f64,
+        upto: f64,
+        keep: usize,
+    ) -> Result<Box<dyn render::TappedMixing>, String> {
         let copy = self.copy(
             &Hears::Master,
             (from, upto),
             &points.iter().map(|point| point.track).collect::<Vec<_>>(),
+            mix,
         )?;
         let taps = crate::taps::EngineTaps {
             wake: Arc::default(),

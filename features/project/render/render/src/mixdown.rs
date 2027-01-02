@@ -94,6 +94,18 @@ pub trait Mixdown: Send + Sync {
     /// The song as it is now.
     fn song(&self) -> SongNow;
 
+    /// The sound file at `path` (from the song's folder, or a whole path),
+    /// interleaved stereo at `rate`; a mono one on both sides.
+    ///
+    /// # Errors
+    ///
+    /// This mix reads no files (unless it says otherwise), or that one
+    /// isn't there, doesn't read, or is over [`MAX_SOUND_S`](crate::MAX_SOUND_S).
+    fn sound_file(&self, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+        let _ = rate;
+        Err(alloc::format!("{path}: this mix reads no files"))
+    }
+
     /// A fresh mix of the song as it is now, hearing `hears` (the master,
     /// some tracks soloed as the solo buttons would, or one point of the
     /// mix), playing from `from` seconds. Nothing past `upto` is asked for,
@@ -112,17 +124,20 @@ pub trait Mixdown: Send + Sync {
         false
     }
 
-    /// A fresh mix of the whole song playing from `from`, with each of
-    /// `points` tapped in time with it, keeping its last `keep` frames
-    /// (read after each render of at most that many). A mix that can't
+    /// A fresh mix of the song playing from `from`, with each of `points`
+    /// tapped in time with it, keeping its last `keep` frames (read after
+    /// each render of at most that many). `mix`: whether the master is
+    /// wanted too; if not, only what the points hear need play, and what the
+    /// mix renders is not the song. A point sounds the same either way, to
+    /// the sample. A mix that can't
     /// tap them says why, and each point is rendered alone instead. As in
     /// [`start`](Self::start), nothing past `upto` is asked for.
     ///
     /// # Errors
     ///
     /// A point it can't tap; the mix couldn't be made.
-    fn start_tapped(&self, points: &[crate::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn TappedMixing>, String> {
-        let _ = (points, from, upto, keep);
+    fn start_tapped(&self, points: &[crate::Point], mix: bool, from: f64, upto: f64, keep: usize) -> Result<Box<dyn TappedMixing>, String> {
+        let _ = (points, mix, from, upto, keep);
         Err("this mix taps nothing".into())
     }
 

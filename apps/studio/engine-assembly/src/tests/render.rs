@@ -430,6 +430,7 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.listen_hits" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
         "listen.align_mics" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
         "listen.compare" => json!({"span":span}),
+        "listen.compare_sounds" => json!({"b": {"file": {"path": "Renders/Other.wav"}}}),
         "listen.measure_mix" => json!({"tracks": [1], "span": span}),
         "listen.render_points" => json!({"points": [{"track": 2}], "span": span}),
         "listen.render_mix" => json!({"request": {}}),
@@ -464,7 +465,7 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         .filter(|e| e.name.contract == "listen")
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 28);
+    assert_eq!(names.len(), 29);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     // A report kept beside the song's files, for `listen.open_render` to
@@ -484,6 +485,9 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         serde_json::to_string(&started).unwrap(),
     )
     .unwrap();
+    // A file for `listen.compare_sounds` to hold the song against.
+    let other: Vec<f32> = (0..2 * RATE).map(|n| (n as f32 * 0.05).sin() * 0.2).collect();
+    write(&dir.path().join("Song/Renders/Other.wav"), &other);
     let mut problems = Vec::new();
     for name in &names {
         let Some(mut value) = sample(name) else {
@@ -537,6 +541,9 @@ impl render::Listening for Listens {
     }
     fn listen_hits(&self, request: render::ListenHits) -> Result<render::HitsHeard, render::ListenError> {
         self.0.listening.listen_hits(request)
+    }
+    fn compare_sounds(&self, request: render::CompareSounds) -> Result<render::SoundsCompared, render::ListenError> {
+        self.0.listening.compare_sounds(request)
     }
     fn align_mics(&self, request: render::AlignMics) -> Result<render::Alignment, render::ListenError> {
         self.0.listening.align_mics(request)
@@ -1155,6 +1162,47 @@ fn compare_mix_is_an_exact_read_with_matched_audio_and_no_history() {
     call(edit).unwrap();
     let applied = call(json!({"action":"listen.compare","span":{"from":0.,"to":2.}})).unwrap();
     assert_eq!(result["after"], applied["before"]);
+}
+
+/// An export of the song, held against the song by the same call an agent
+/// or the command line makes: unchanged it's the mix; pushed into clipping
+/// it isn't, in any kind of file the app reads.
+#[test]
+fn an_export_is_compared_with_the_mix_it_came_from() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let call = |body| {
+        engine
+            .run(actions::Request::from_value(serde_json::from_value(body).unwrap()).unwrap())
+            .map(|v| v.unwrap_or_default())
+    };
+    let export = |file_type: &str, pattern: &str| {
+        let request = json!({"format": {"sample_rate": 44100, "sample": "int24", "channels": "stereo", "file_type": file_type}, "naming": {"folder": "Renders", "pattern": pattern}});
+        let made = call(json!({"action": "listen.render_mix", "request": request})).unwrap();
+        made[0]["path"].as_str().unwrap().to_owned()
+    };
+    for file_type in ["wav", "aiff"] {
+        let path = export(file_type, file_type);
+        let read = call(json!({"action": "listen.compare_sounds", "b": {"file": {"path": path}}})).unwrap();
+        assert_eq!(read["same_recording"], true, "{read}");
+        assert!(
+            read["lined_up"]["b_later_s"].as_f64().unwrap().abs() < 0.0001,
+            "{}",
+            read["lined_up"]
+        );
+        assert!(read["matched_db"].as_f64().unwrap().abs() < 0.05, "{}", read["matched_db"]);
+        assert_eq!(read["warnings"], json!([]));
+        assert!(
+            read["findings"][0].as_str().unwrap().starts_with("no clear difference"),
+            "{}",
+            read["findings"]
+        );
+    }
+    let refused = call(json!({"action": "listen.compare_sounds", "b": "song"})).unwrap_err();
+    assert!(refused.to_string().contains("two sounds"), "{refused}");
+    let missing = call(json!({"action": "listen.compare_sounds", "b": {"file": {"path": "Renders/None.wav"}}})).unwrap_err();
+    assert!(missing.to_string().contains("None.wav"), "{missing}");
 }
 
 /// A mix per language is the song with the other languages' tracks muted,

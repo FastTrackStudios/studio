@@ -608,3 +608,39 @@ fn a_track_s_selected_range_is_written_by_a_job() {
     assert_eq!(passage[..], whole[2 * 36_000..2 * 84_000], "0.75 s to 1.75 s, sample for sample");
     assert!(passage[..2 * 12_000].iter().all(|s| *s == 0.0), "the bass there isn't in it");
 }
+
+/// A few tracks took as long as the whole song and nothing in the answer
+/// said whether they were rendered together, or why not.
+#[test]
+fn rendered_points_say_how_they_were_rendered() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(song(dir.path()));
+    let points = |tracks: &[u64], master: Option<&str>| {
+        let files = engine
+            .render_points(render::RenderPoints {
+                points: tracks.iter().map(|track| Point::post_fader(TrackId(*track))).collect(),
+                span: Span { from: 0.0, to: 0.5 },
+                folder: Some(dir.path().join("Listen").display().to_string()),
+                exact: true,
+                master: master.map(str::to_owned),
+            })
+            .unwrap();
+        assert!(
+            files.iter().all(|file| file.rendered == files[0].rendered),
+            "one answer for them all"
+        );
+        files[0].rendered.clone()
+    };
+    // This mix taps nothing: each alone, and why.
+    let both = points(&[1, 2], None);
+    assert_eq!(both.answered, render::Answered::Rendered);
+    assert_eq!((both.passes, both.tracks_rendered), (2, 2));
+    assert_eq!(both.apart.as_deref(), Some("this mix taps nothing"));
+    assert!(both.ms > 0.0 && both.realtime_factor > 0.0);
+    // Nothing changed: heard again, not rendered; the master is new.
+    let again = points(&[1, 2], Some("Mix"));
+    assert_eq!(again.answered, render::Answered::Replayed);
+    assert_eq!((again.passes, again.tracks_replayed), (1, 2));
+    // One alone has nothing to be apart from.
+    assert_eq!(points(&[1], None).apart, None);
+}

@@ -143,6 +143,55 @@ fn band_power(mono: &[f64], rate: u32, centre: f64, q: f64) -> f64 {
     sum / mono.len() as f64
 }
 
+/// dB per band of interleaved stereo, the mean of both sides' powers (a
+/// wide sound's sides don't cancel, as they do in [`Figures::bands_db`]),
+/// each band cut square at its edges: overlapping windows' spectra (Hann,
+/// a third of a second) averaged, so a narrow change is read where it is.
+pub(crate) fn both_sides(samples: &[f32], rate: u32, bands: Bands) -> Vec<f64> {
+    let (left, right) = planar(samples);
+    let size = (rate as usize / 3).next_power_of_two();
+    let transform = realfft::RealFftPlanner::<f64>::new().plan_fft_forward(size);
+    let window: Vec<f64> = (0..size)
+        .map(|n| 0.5 - 0.5 * (std::f64::consts::TAU * n as f64 / size as f64).cos())
+        .collect();
+    let weight: f64 = window.iter().map(|w| w * w).sum();
+    let mut powers = vec![0.0; size / 2 + 1];
+    let (mut input, mut output) = (transform.make_input_vec(), transform.make_output_vec());
+    let mut windows = 0_usize;
+    for side in [&left, &right] {
+        // Whole windows only: one half empty hears the cut as a click.
+        for start in (0..=side.len().saturating_sub(size)).step_by(size / 2) {
+            for (n, into) in input.iter_mut().enumerate() {
+                *into = side.get(start + n).map_or(0.0, |s| s * window[n]);
+            }
+            transform.process(&mut input, &mut output).expect("the buffers are the plan's own");
+            powers.iter_mut().zip(&output).for_each(|(sum, bin)| *sum += bin.norm_sqr());
+            windows += 1;
+        }
+    }
+    let scale = 2.0 / (weight * size as f64 * windows.max(1) as f64);
+    let hz = f64::from(rate) / size as f64;
+    let half = match bands {
+        Bands::Octave => 2_f64.sqrt(),
+        Bands::Third => 2_f64.powf(1.0 / 6.0),
+    };
+    let in_band = |centre: f64| -> f64 {
+        let (low, high) = (centre / half / hz, centre * half / hz);
+        // A bin is as wide as the step between bins: what of it is inside.
+        (low as usize..powers.len().min(high as usize + 2))
+            .map(|bin| {
+                let at = bin as f64;
+                powers[bin] * ((at + 0.5).min(high) - (at - 0.5).max(low)).max(0.0)
+            })
+            .sum()
+    };
+    bands
+        .centres()
+        .into_iter()
+        .map(|centre| power_db(in_band(centre) * scale))
+        .collect()
+}
+
 /// Everything [`Figures`] holds of interleaved stereo at `rate`.
 #[must_use]
 pub fn figures(samples: &[f32], rate: u32, bands: Bands) -> Figures {
@@ -256,6 +305,27 @@ mod tests {
         let loudness = loudness(&square, RATE);
         assert_eq!(loudness.peak_dbfs, 0.0);
         assert!(loudness.true_peak_dbtp > 0.3, "{loudness:?}");
+    }
+
+    /// A tone is in its own band at its own level, and in no other.
+    #[test]
+    fn a_tone_is_in_its_third_alone_at_its_level() {
+        let tone = sine(1000.0, 0.5, 4.0);
+        let thirds = both_sides(&tone, RATE, Bands::Third);
+        let centres = Bands::Third.centres();
+        for (hz, db) in centres.iter().zip(&thirds) {
+            if (hz - 1000.0).abs() < 1.0 {
+                assert!((db + 9.03).abs() < 0.6, "{hz}: {db}");
+            } else {
+                assert!(*db < -60.0, "{hz}: {db}");
+            }
+        }
+        // One side alone is half the power; upside down on the other, all of it.
+        let one: Vec<f32> = tone.chunks_exact(2).flat_map(|f| [f[0], 0.0]).collect();
+        let wide: Vec<f32> = tone.chunks_exact(2).flat_map(|f| [f[0], -f[0]]).collect();
+        let at = centres.iter().position(|hz| (hz - 1000.0).abs() < 1.0).unwrap();
+        assert!((both_sides(&one, RATE, Bands::Third)[at] - thirds[at] + 3.01).abs() < 0.01);
+        assert!((both_sides(&wide, RATE, Bands::Third)[at] - thirds[at]).abs() < 0.01);
     }
 
     #[test]

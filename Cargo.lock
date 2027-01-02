@@ -20797,6 +20797,7 @@ dependencies = [
  "libc",
  "marker",
  "png 0.17.16",
+ "realfft",
  "render",
  "render-conformance",
  "render-page",

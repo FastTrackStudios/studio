@@ -66,6 +66,7 @@ impl Engine {
                 if self.bounces.running() {
                     return Err(Refusal::Listen(render::ListenError::RenderRunning));
                 }
+                self.take_in_what_is_heard();
                 self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
                     .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
                 self.start_bounce(asked.clone()).map(|report| answer(serde_json::to_value(report)))
@@ -74,6 +75,7 @@ impl Engine {
             // song, once every plug-in it uses is found.
             Action::Listen(listen) => {
                 if renders_the_mix(listen) {
+                    self.take_in_what_is_heard();
                     self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
                         .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
                 }
@@ -498,6 +500,7 @@ pub(crate) fn listen_with(
         }
         A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
         A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
+        A::CompareSounds(request) => value(serde_json::to_value(listening.compare_sounds(request)?)),
         A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
         A::MeasureMix(request) => value(serde_json::to_value(listening.measure_mix(request)?)),
         A::MeasureSections => value(serde_json::to_value(listening.measure_sections()?)),

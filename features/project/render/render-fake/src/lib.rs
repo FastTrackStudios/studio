@@ -148,6 +148,13 @@ impl Listening for FakeListening {
         })
     }
 
+    fn compare_sounds(&self, request: render::CompareSounds) -> Result<render::SoundsCompared, ListenError> {
+        self.check(ListenAction::CompareSounds(request), [])?;
+        Err(ListenError::Failed {
+            why: "the fake reads no files".into(),
+        })
+    }
+
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError> {
         self.check(ListenAction::RenderPoints(request.clone()), points_tracks(&request.points))?;
         Err(ListenError::Failed {
