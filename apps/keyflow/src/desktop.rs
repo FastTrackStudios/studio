@@ -100,7 +100,7 @@ fn app_frame_strip() -> f64 {
 
 /// What the window opens with: the library, the chart to open, its control
 /// name, and the app's own folder when nothing was named.
-type Launch = (Vec<Entry>, Option<Entry>, String, Option<PathBuf>);
+pub type Launch = (Vec<Entry>, Option<Entry>, String, Option<PathBuf>);
 
 /// What `main` hands the window app-shell builds (its root takes no
 /// arguments). A plain static, not a thread-local: dx's hot-patches link
@@ -266,15 +266,84 @@ fn title_of(text: &str) -> Option<String> {
     (!title.is_empty()).then(|| title.to_owned())
 }
 
-/// The main window: Keyflow's, saving each edit to the chart's file.
+/// The person's account, as the window reaches it.
+pub trait Account {
+    /// The window is there: the account opened in it, if someone is signed in.
+    fn open(&self, keyflow: keyflow_pages::state::Keyflow, sets: keyflow_web_assembly::account::AccountSets);
+    /// One of its songs opened, shared with whoever else has it open.
+    fn live(&self, entry: &Entry) -> Option<Live>;
+    /// One of its songs changed.
+    fn changed(&self, chart: OpenChart);
+}
+
+/// What the window has of the computer it's on: [`Here::this_computer`], or
+/// what a test makes up, so that it is the window itself that is tested.
+pub struct Here {
+    pub launch: Launch,
+    pub engine: std::rc::Rc<crate::player::EnginePlayer>,
+    pub person: Person,
+    pub between: Between,
+    pub account: std::rc::Rc<dyn Account>,
+    /// Where the setlists and their songs are; none: there are none.
+    pub folders: Option<crate::sets::Folders>,
+    pub memory: keyflow_pages::supply::Memory,
+    pub hand_out: Option<HandsOut>,
+    pub keyboard: Option<keyflow_pages::keyboard_in::MidiKeys>,
+}
+
+impl Here {
+    fn this_computer() -> Here {
+        let launch = LAUNCH.lock().expect("no one holds it while the window opens").take();
+        let theirs = crate::signing::recordings().map(|folder| crate::player::Theirs {
+            folder,
+            bring: Box::new(keyflow_web_assembly::signing::bring),
+        });
+        #[cfg(feature = "phone")]
+        let folders = crate::sets::Folders::within(&crate::phone::charts());
+        #[cfg(not(feature = "phone"))]
+        let folders = crate::sets::folders(
+            &|name| std::env::var(name).ok(),
+            dirs::data_dir(),
+            dirs::config_dir(),
+            dirs::home_dir(),
+        );
+        #[cfg(not(target_os = "ios"))]
+        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
+        // iOS's share sheet: print it, save it to Files, send it.
+        #[cfg(target_os = "ios")]
+        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Shared(crate::phone::ios::share)));
+        Here {
+            launch: launch.unwrap_or_default(),
+            // On the sound card.
+            engine: std::rc::Rc::new(crate::player::EnginePlayer::open(keyflow_desktop_assembly::piano_pack(), theirs)),
+            person: Person::here(),
+            between: Between::here(),
+            account: std::rc::Rc::new(crate::signing::OnDrive),
+            folders,
+            memory: keyflow_pages::supply::Memory(std::rc::Rc::new(keyflow_desktop_assembly::memory::Folder::here())),
+            hand_out: Some(hand_out),
+            keyboard: Some(keyflow_desktop_assembly::keyboards()),
+        }
+    }
+}
+
+/// The main window, and over it the first-run telemetry notice and Settings.
 fn window() -> Element {
-    let (library, open, control, folder) = use_hook(|| {
-        LAUNCH
-            .lock()
-            .expect("no one holds it while the window opens")
-            .take()
-            .unwrap_or_default()
-    });
+    let here = use_hook(|| std::rc::Rc::new(Here::this_computer()));
+    let telemetry = telemetry_view::use_telemetry();
+    let page = keyflow(&here);
+    rsx! {
+        {page}
+        telemetry_view::SettingsSheet { telemetry }
+        // Clear of the status line.
+        telemetry_view::TelemetryNotice { telemetry, foot: 38.0 }
+    }
+}
+
+/// Keyflow's window on the computer that is `here`, saving each edit to the
+/// chart's file. (Hooks: always the same `here`.)
+pub fn keyflow(here: &std::rc::Rc<Here>) -> Element {
+    let (library, open, control, folder) = here.launch.clone();
     // An agent's commands, run on the window's state once it's there.
     let mut state = use_signal(|| None::<keyflow_pages::state::Keyflow>);
     let commands = use_coroutine(move |mut asked: UnboundedReceiver<remote::Asked>| async move {
@@ -292,6 +361,7 @@ fn window() -> Element {
     // Made once: the window keeps the handler it's given, so one made at
     // every render would be gone by the next edit.
     let opened_from = use_hook(|| std::rc::Rc::new(library.clone()));
+    let account = here.account.clone();
     let saved = use_callback(move |chart: OpenChart| {
         // A session's chart saves the song, its typed chart in it; a chart
         // alone, its text. Written off the window's thread: a whole
@@ -301,7 +371,7 @@ fn window() -> Element {
             return;
         }
         if keyflow_web_assembly::account::is_theirs(&chart.from) {
-            return keyflow_web_assembly::signing::changed(chart);
+            return account.changed(chart);
         }
         // A chart alone left with no text is never written over its file.
         if chart.song.is_none() && chart.text.trim().is_empty() {
@@ -339,27 +409,20 @@ fn window() -> Element {
             }
         });
     });
-    // The engine on the sound card: opened once, with the window.
-    let engine = use_hook(|| {
-        let theirs = crate::signing::recordings().map(|folder| crate::player::Theirs {
-            folder,
-            bring: Box::new(keyflow_web_assembly::signing::bring),
-        });
-        std::rc::Rc::new(crate::player::EnginePlayer::open(keyflow_desktop_assembly::piano_pack(), theirs))
-    });
+    let engine = here.engine.clone();
     let player = use_hook(|| Player(engine.clone()));
     // Each chart's shared document, as it's opened: hosted here, or joined
     // when Session or another Keyflow has it open.
     let opener = use_hook(|| {
-        let person = Person::here();
+        let (person, between, account) = (here.person.clone(), here.between, here.account.clone());
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry, start| {
             // An account's song is shared with the account's devices: it's no file
             // here for another program to.
             if keyflow_web_assembly::account::is_theirs(&entry.from) {
-                let shared = keyflow_web_assembly::signing::live(entry);
+                let shared = account.live(entry);
                 return shared.map_or_else(|| live(entry, start, &person, Between::NoOne), Ok);
             }
-            live(entry, start, &person, Between::here())
+            live(entry, start, &person, between)
         }))
     });
     // The setlists every Studio app reads, on Studio's own pages.
@@ -369,45 +432,27 @@ fn window() -> Element {
             said.set(Some(why));
         }
     });
-    let folders = use_hook(|| {
-        #[cfg(feature = "phone")]
-        return crate::sets::Folders::within(&crate::phone::charts());
-        #[cfg(not(feature = "phone"))]
-        crate::sets::folders(
-            &|name| std::env::var(name).ok(),
-            dirs::data_dir(),
-            dirs::config_dir(),
-            dirs::home_dir(),
-        )
-    });
-    let sets = crate::sets::use_setlists(folders, refused);
+    let sets = crate::sets::use_setlists(here.folders.clone(), refused);
     // The account's, beside them once someone is signed in.
     let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == keyflow_pages::actions::SpaceId::Setlists));
     let account_sets = keyflow_web_assembly::account::use_account_sets(looked.into(), refused);
     #[cfg(feature = "phone")]
     let phone_sets = sets.clone();
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
-    let supply = use_hook(move || {
-        let who = Person::here().name;
+    let supply = use_hook(|| {
+        let who = here.person.name.clone();
         let marks = keyflow_pages::supply::MarksKept(std::rc::Rc::new(move |from: &str, mine| {
             let (chart, who) = (PathBuf::from(from), who.clone());
             let (tell, told) = futures_channel::oneshot::channel();
             std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
-        #[cfg(not(target_os = "ios"))]
-        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
-        // iOS's share sheet: print it, save it to Files, send it.
-        #[cfg(target_os = "ios")]
-        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Shared(crate::phone::ios::share)));
         Supply {
             marks: Some(marks),
-            memory: Some(keyflow_pages::supply::Memory(std::rc::Rc::new(
-                keyflow_desktop_assembly::memory::Folder::here(),
-            ))),
+            memory: Some(here.memory.clone()),
             folder,
-            hand_out: Some(hand_out),
-            keyboard: Some(keyflow_desktop_assembly::keyboards()),
+            hand_out: here.hand_out.clone(),
+            keyboard: here.keyboard.clone(),
             sets,
             // iOS's own picker: Blitz has no file input there.
             #[cfg(target_os = "ios")]
@@ -420,8 +465,7 @@ fn window() -> Element {
             ..Default::default()
         }
     });
-    // The first-run telemetry notice and Settings, over the window.
-    let telemetry = telemetry_view::use_telemetry();
+    let account = here.account.clone();
     #[cfg(feature = "phone")]
     let covered = use_phone(state, engine, phone_sets);
     #[cfg(not(feature = "phone"))]
@@ -435,12 +479,9 @@ fn window() -> Element {
         div { style: "position:absolute; top:0; left:0; right:0; bottom:{covered}px; overflow:hidden;",
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| {
             state.set(Some(keyflow));
-            crate::signing::open(keyflow, account_sets.clone());
+            account.open(keyflow, account_sets.clone());
         } }
         }
-        telemetry_view::SettingsSheet { telemetry }
-        // Clear of the status line.
-        telemetry_view::TelemetryNotice { telemetry, foot: 38.0 }
     }
 }
 
