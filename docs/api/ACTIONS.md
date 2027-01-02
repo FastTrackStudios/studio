@@ -1,4 +1,4 @@
-# Every action, version 1.81
+# Every action, version 1.82
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -667,6 +667,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `put_back` | Put the clips that were moved since the edit back where it had them (`edit_read.moved_clips` lists them): all of them, or those over `span`, seconds, and those that went `by_ms`, as a stretch in that list says. | changes | `by_ms`?, `group`, `span`? | 1.81 |
 | `lock_in_place` | The edit is finished: every track of the group locked, so no drag, nudge, cut or quantize moves anything on it. | changes | `group`, `locked`? | 1.81 |
 | `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
+| `set_strength` | How strong hits play their samples, 1 to 127: `to` a strength, `by` some more or less, `even` them out towards their own drum's middle by a percentage, or back to what was `measured`. | changes | `change`, `classes`?, `group`, `ids`?, `where`? | 1.82 |
 | `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
 | `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
 | `events_to_notes` | Write the events as MIDI, each class on its note, on `track`. | changes | `classes`?, `group`, `track` | 1.0 |
