@@ -29,8 +29,12 @@ impl Engine {
             // does (gone, or its number another's now) and what the song has
             // that it hadn't, both left alone; one compared, the effects added
             // since, which it switched off. A track added beside one of its
-            // name says what it's called.
-            Action::MixSnapshot(_) | Action::Track(track::TrackAction::AddTrack { .. }) => {
+            // name says what it's called. An effect's key left with nothing
+            // to do is said too.
+            Action::MixSnapshot(_)
+            | Action::Track(track::TrackAction::AddTrack { .. } | track::TrackAction::RemoveTrack { .. })
+            | Action::Routing(_)
+            | Action::Effects(_) => {
                 let project = action.project().expect("each of these is a project action");
                 let report = edit_report(&self.project.state(), &project);
                 self.execute(EngineAction::Project(project))?;
@@ -40,7 +44,6 @@ impl Engine {
             | Action::Item(_)
             | Action::Tempo(_)
             | Action::Marker(_)
-            | Action::Routing(_)
             | Action::Mixer(_)
             | Action::Automation(_)
             | Action::Comping(_)
@@ -53,7 +56,6 @@ impl Engine {
             | Action::Patch(_)
             | Action::Show(_)
             | Action::Grouped(_)
-            | Action::Effects(_)
             | Action::EffectsMove(_)
             | Action::TrackMarks(_)
             | Action::PointsOfInterest(_)
@@ -732,8 +734,9 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
 }
 
 /// What whoever asks for `action` is told of it, when it does otherwise
-/// than it says: a snapshot's ([`snapshot_report`]), and the name a track
-/// took when its folder has one of the name it was added with.
+/// than it says: a snapshot's ([`snapshot_report`]), the name a track took
+/// when its folder has one of the name it was added with, and the effects'
+/// keys it leaves with nothing to hear or no one to hear them.
 #[must_use]
 pub fn edit_report(state: &ProjectState, action: &ProjectAction) -> Option<serde_json::Value> {
     match action {
@@ -745,6 +748,12 @@ pub fn edit_report(state: &ProjectState, action: &ProjectAction) -> Option<serde
                 return None;
             };
             (track.name != asked.name).then(|| serde_json::json!({ "id": track.id, "name": track.name }))
+        }
+        // Told to listen to a key nothing feeds, or what fed it gone: said
+        // now, by whoever did it, not found by ear later.
+        ProjectAction::Effects(_) | ProjectAction::Routing(_) | ProjectAction::Track(track::TrackAction::RemoveTrack { .. }) => {
+            let keys = super::settings::keys_left(state, core::slice::from_ref(action))?;
+            Some(serde_json::json!({ "keys": keys }))
         }
         _ => None,
     }

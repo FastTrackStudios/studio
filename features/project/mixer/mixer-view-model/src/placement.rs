@@ -164,7 +164,7 @@ pub fn place(
     Ok(Placed {
         block: id,
         track,
-        edit: Edit::Together(crate::loaded(project, actions)),
+        edit: Edit::Together(effect_keying::loaded(project, actions)),
     })
 }
 

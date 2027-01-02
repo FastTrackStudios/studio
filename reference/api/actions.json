@@ -1,5 +1,5 @@
 {
-"version": "1.78",
+"version": "1.79",
 "contracts": {
 "account": {
  "actions": {
@@ -1163,6 +1163,8 @@
 },
 "effect_settings": {
  "actions": {
+  "key_from": {"effect":"changes","input":{"properties":{"band":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"from":{"format":"uint64","minimum":0,"type":"integer"},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot","from"],"type":"object"},"needs":"edit","since":"1.79"},
+  "release_key": {"effect":"changes","input":{"properties":{"band":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"needs":"edit","since":"1.79"},
   "set_effect_settings": {"effect":"changes","input":{"properties":{"settings":{"additionalProperties":{"$ref":"#/$defs/Setting"},"type":"object"},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot","settings"],"type":"object"},"needs":"edit","since":"1.78"}
  },
  "definitions": {

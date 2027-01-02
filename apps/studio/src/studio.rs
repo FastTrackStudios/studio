@@ -1726,7 +1726,7 @@ impl Studio {
                 let engine = self.recorder.as_ref().expect("looked at just now");
                 let loaded = engine.work_out(self.project.state(), &action, &Stop::default())?;
                 if !loaded.actions.is_empty() {
-                    let actions = mixer_view_model::loaded(&self.project.state(), loaded.actions);
+                    let actions = effect_keying::loaded(&self.project.state(), loaded.actions);
                     claims::unclaimed(&self.host, by, || self.project.state(), &actions)?;
                     self.project.execute_all(actions)?;
                     self.stepped(before);

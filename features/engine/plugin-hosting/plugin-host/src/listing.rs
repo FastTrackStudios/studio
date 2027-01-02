@@ -35,6 +35,12 @@ pub struct EffectListing {
     /// or one that couldn't be made.
     #[serde(default)]
     pub instance: Option<InstanceId>,
+    /// Why its key does nothing, when it doesn't: it listens to one and
+    /// nothing is sent there, or is sent one and doesn't listen. Keyed right
+    /// or not keyed, this isn't here. A hosted plug-in's own sidechain switch
+    /// can't be read, so nothing is said of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_problem: Option<String>,
 }
 
 /// One parameter, as listed: what it's at, and what it can be. Every number
@@ -413,6 +419,7 @@ mod tests {
             on: true,
             parameters: 2,
             instance: None,
+            key_problem: None,
         }];
         assert!(
             ReloadError::NoInstances {

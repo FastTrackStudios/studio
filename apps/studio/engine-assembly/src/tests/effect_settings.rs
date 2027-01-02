@@ -11,7 +11,7 @@ use crate::{Config, Engine, Output};
 
 /// An offline engine: one track with an EQ (block 1), a compressor (2) and
 /// a bare gain (3).
-fn engine() -> Engine {
+pub(super) fn engine() -> Engine {
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
@@ -30,7 +30,7 @@ fn engine() -> Engine {
     engine
 }
 
-fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+pub(super) fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
     value["action"] = json!(name);
     let body: action_call::Value = serde_json::from_value(value).expect("an object");
     engine.run_from_outside(Request {
