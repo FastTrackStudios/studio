@@ -416,27 +416,29 @@ pub(crate) fn LastStep() -> Element {
     let agents = last.by == By::Agent && shown.now - last.at < FRESH;
     let tone = if agents { look.chrome.accent } else { look.chrome.text_dim };
     let undo = screen.clone();
-    let room = if agents { UNDO_ROOM } else { 0 };
+    let words = if last.by == By::Agent {
+        format!("{} \u{b7} {}", last.by.name(last.agent.as_deref()), last.words)
+    } else {
+        last.words.clone()
+    };
+    let take_back = app_frame::steps::Press {
+        id: "undo-agents-step",
+        name: "Undo",
+        title: "Take the agent's last step back".to_owned(),
+        can: true,
+        on_press: EventHandler::new(move |()| undo.run_action(project::HistoryAction::Undo.into())),
+    };
+    let lists = app_frame::steps::Lists {
+        open: open(),
+        on_press: EventHandler::new(move |()| open.toggle()),
+    };
     rsx! {
-        div { style: "flex:1 1 0; min-width:{room}px; overflow:hidden; display:flex;",
-            button {
-                "data-testid": "last-step",
-                title: "What was done to the song, and by whom",
-                aria_expanded: open(),
-                style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; \
-                        padding:0 10px; font-size:12px; color:{tone.css()}; background:transparent; cursor:pointer;",
-                onclick: move |_| open.toggle(),
-                if last.by == By::Agent { "{last.by.name(last.agent.as_deref())} \u{b7} {last.words}" } else { "{last.words}" }
-            }
-            if agents {
-                button {
-                    "data-testid": "undo-agents-step",
-                    title: "Take the agent's last step back",
-                    style: "flex:none; padding:0 10px; font-size:12px; color:{look.chrome.text.css()}; background:transparent; cursor:pointer;",
-                    onclick: move |_| undo.run_action(project::HistoryAction::Undo.into()),
-                    "Undo"
-                }
-            }
+        app_frame::steps::LastStep {
+            words, lists,
+            tone: tone.css().to_string(),
+            ink: look.chrome.text.css().to_string(),
+            room: if agents { UNDO_ROOM } else { 0 },
+            presses: if agents { vec![take_back] } else { Vec::new() },
         }
     }
 }

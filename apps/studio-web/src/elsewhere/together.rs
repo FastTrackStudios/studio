@@ -13,6 +13,7 @@ use home_machine::{
 };
 use item::{Item, ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
+use project::HistoryAction;
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
 use time::SampleRate;
@@ -105,10 +106,24 @@ fn what_is_changed_here_is_there_and_undone_by_whoever_did_it() {
     time_passes(&mut now, &mut [&mut there, &mut here]);
     assert_eq!((gain(&there), here.project()), (0.5, there.project()));
 
-    here.step(true).unwrap();
+    let [back, again] = here.steps();
+    assert!(back.is_some() && again.is_none(), "{back:?} {again:?}");
+    here.execute(Edit::Project(project::ProjectAction::History(HistoryAction::Undo)), now)
+        .unwrap();
     time_passes(&mut now, &mut [&mut there, &mut here]);
     assert_eq!(gain(&there), 1.0, "the whole drag");
     assert!(here.project().mixer.strip(TrackId(1)).muted, "what was done there stays");
+    assert_eq!(here.steps(), [None, back.clone()], "theirs isn't this person's to take back");
+
+    here.execute(Edit::Project(project::ProjectAction::History(HistoryAction::Redo)), now)
+        .unwrap();
+    there
+        .execute(Edit::Project(project::ProjectAction::History(HistoryAction::Undo)), now)
+        .unwrap();
+    time_passes(&mut now, &mut [&mut there, &mut here]);
+    assert_eq!((gain(&there), here.project()), (0.5, there.project()));
+    assert!(!here.project().mixer.strip(TrackId(1)).muted, "undone there is undone here");
+    assert_eq!(here.steps(), [back, None]);
     assert!(network.lost() > 0, "the line did lose some");
 }
 

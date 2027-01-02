@@ -93,6 +93,40 @@ pub struct Song {
     is_down: bool,
     /// A drag is on, and whether it's among those.
     held: Option<bool>,
+    named: Named,
+}
+
+/// This person's steps by name, as the copy's own history has them.
+#[derive(Debug, Default)]
+struct Named {
+    done: Vec<&'static str>,
+    undone: Vec<&'static str>,
+    /// A drag is on, and whether it has made its step yet.
+    held: Option<bool>,
+}
+
+impl Named {
+    /// `actions` were made, or went through the history.
+    fn made(&mut self, actions: &[ProjectAction]) {
+        let (from, to) = match actions {
+            [ProjectAction::History(HistoryAction::Undo)] => (&mut self.done, &mut self.undone),
+            [ProjectAction::History(HistoryAction::Redo)] => (&mut self.undone, &mut self.done),
+            _ => {
+                let name = actions.iter().find_map(|action| match action.undo() {
+                    project::Undo::Step(name) => Some(name),
+                    project::Undo::History | project::Undo::Unstepped => None,
+                });
+                let Some(name) = name else { return };
+                self.undone.clear();
+                if self.held != Some(true) {
+                    self.done.push(name);
+                }
+                self.held = self.held.map(|_| true);
+                return;
+            }
+        };
+        to.extend(from.pop());
+    }
 }
 
 impl Song {
@@ -135,6 +169,7 @@ impl Song {
             waits: None,
             is_down: false,
             held: None,
+            named: Named::default(),
         };
         let join = song.join(now_ms);
         song.session = song.session.apply(author, &join).expect("a new session takes its first person");
@@ -266,26 +301,6 @@ impl Song {
         self.looks.hear(number, reading);
     }
 
-    /// A drag begins or ends: what it does is one step of undo.
-    pub fn hold(&mut self, on: bool) {
-        self.held = on.then_some(false);
-        if on {
-            self.project.begin_group();
-        } else {
-            self.project.end_group();
-        }
-    }
-
-    /// This person's last step taken back, or made again.
-    ///
-    /// # Errors
-    ///
-    /// There is none.
-    pub fn step(&mut self, back: bool) -> Result<(), Refusal> {
-        let step = if back { HistoryAction::Undo } else { HistoryAction::Redo };
-        self.edit(vec![ProjectAction::History(step)])
-    }
-
     /// The transport as it's heard here.
     fn heard(&self) -> (TransportState, u64) {
         let (moment, now) = self.way.heard();
@@ -299,10 +314,12 @@ impl Song {
             ));
         }
         let before = self.link.shared.version();
+        let made = actions.clone();
         match actions.len() {
             1 => self.project.execute(actions.remove(0))?,
             _ => self.project.execute_all(actions)?,
         }
+        self.named.made(&made);
         self.link.send_since(before);
         if self.held != Some(true)
             && let Some(steps) = &mut self.waits
@@ -529,6 +546,24 @@ impl Source for Song {
             Edit::Transport(action) => self.make_move(action),
             // Said to that engine by its own window; there's no word for them on the line yet.
             Edit::Engine(_) | Edit::Preset(_) => Err(Refusal::NoEngine),
+        }
+    }
+
+    fn steps(&self) -> [Option<String>; 2] {
+        [&self.named.done, &self.named.undone].map(|steps| steps.last().map(|name| (*name).to_owned()))
+    }
+
+    fn hold(&mut self, on: bool) {
+        // Let go of twice (the finger, then the panel): it was over already.
+        if on == self.held.is_some() {
+            return;
+        }
+        self.held = on.then_some(false);
+        self.named.held = self.held;
+        if on {
+            self.project.begin_group();
+        } else {
+            self.project.end_group();
         }
     }
 

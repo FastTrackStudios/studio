@@ -401,6 +401,38 @@ async function run() {
     check(`${tag}: and is put away`, (await until(`!${shown}`, 3000)) === true);
   };
 
+  // The effect just put on, taken back and made again: by key, and on the line
+  // under the mixer. Where one types, the keys are the field's.
+  const undoWalk = async (tag) => {
+    const slots = `document.querySelectorAll("[data-fx-slot]").length`;
+    const key = async (name, modifiers) => {
+      for (const type of ["rawKeyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key: name, code: "KeyZ", windowsVirtualKeyCode: 90, modifiers });
+    };
+    const [ctrl, cmd, shift] = [2, 4, 8];
+    const at = await js(slots);
+    const is = async (words, count) => check(`${tag}: ${words}`, (await until(`${slots} === ${count}`, 3000)) === true, `${at} -> ${await js(slots)}`);
+    const bright = (id) => js(`getComputedStyle(document.querySelector("[data-testid=${id}]")).opacity === "1"`);
+    check(`${tag}: Undo is bright, Redo isn't`, (await bright("undo")) && !(await bright("redo")));
+    await key("z", ctrl);
+    await is("Ctrl+Z takes the effect back", at - 1);
+    check(`${tag}: then Redo is bright`, (await bright("redo")) === true);
+    await key("Z", ctrl | shift);
+    await is("Shift+Ctrl+Z has it again", at);
+    await key("z", cmd);
+    await is("Cmd+Z too", at - 1);
+    await press("[data-testid=redo]");
+    await is("Redo is on the line under the mixer", at);
+    await js(`(() => { const field = document.createElement("input"); field.id = "typed"; document.body.append(field); field.focus(); })()`);
+    await key("z", ctrl);
+    await wait(300);
+    await is("while one types, Ctrl+Z is the field's", at);
+    await js(`document.querySelector("#typed").remove()`);
+    await press("[data-testid=undo]");
+    await is("Undo is there too", at - 1);
+    await press("[data-testid=redo]");
+    await until(`${slots} === ${at}`, 3000);
+  };
+
   // The song's mastering section beside the mixer (desktop) or from More (a
   // thumb's): a limiter put in it, and the song heard with it at one press.
   const masteringWalk = async (app, tag, label, open) => {
@@ -1126,6 +1158,7 @@ async function run() {
             await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
             if (app.name === "session" && tab === "Mixer") {
               await effectWalk(app, tag);
+              await undoWalk(tag);
               await masteringWalk(app, tag, label, () => press("[data-mastering=open]"));
             }
           }

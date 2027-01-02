@@ -23,6 +23,15 @@ pub trait Source {
     fn shown(&self) -> Shown;
     /// Apply one edit: the one way the view changes anything.
     fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal>;
+    /// What an undo here would take back and a redo make again
+    /// ([`project::HistoryAction`], executed like any edit), by name.
+    fn steps(&self) -> [Option<String>; 2] {
+        [None, None]
+    }
+    /// A drag begins or ends: what it does is one step.
+    fn hold(&mut self, on: bool) {
+        let _ = on;
+    }
     /// Once a frame: take in whatever arrived from elsewhere.
     fn tick(&mut self, now_ms: f64) {
         let _ = now_ms;

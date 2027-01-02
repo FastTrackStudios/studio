@@ -15,6 +15,7 @@
 //! - [`bar`], [`transport`], [`song`], [`tabs`], [`title`]: the parts the
 //!   bars are built of (Logic's pills, the transport, the tempo, meter and
 //!   key, a tab, the strip's drag).
+//! - [`steps`]: the last step on the status line, with its undo and redo.
 //! - [`look`]: the bars' sizes and colours.
 //!
 //! Session's layout is one configuration (its bars, its dock in the
@@ -26,6 +27,7 @@ pub mod frame;
 pub mod look;
 pub mod slots;
 pub mod song;
+pub mod steps;
 pub mod tabs;
 pub mod title;
 pub mod transport;
