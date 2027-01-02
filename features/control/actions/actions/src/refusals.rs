@@ -693,7 +693,7 @@ reasons! {
     render::ListenError {
         NotFound: NoSuchTrack NoSuchRender;
         Conflict: NotLive;
-        Refused: EmptySpan NoPoints NoPlaceZero NoBlock NoHits SameSound NoFile NotATime BadWindow BadAllPass NothingToMeasure NotMeasured BadRate;
+        Refused: EmptySpan NoPoints NoPlaceZero NoBlock NoHits HitsTwice SameSound NoFile NotATime BadWindow BadAllPass NothingToMeasure NotMeasured BadRate;
         Limit: TooManyAllPass TooManyTaps TooManySamples;
         Busy(5000): RenderRunning;
         NotServed: NotYet;

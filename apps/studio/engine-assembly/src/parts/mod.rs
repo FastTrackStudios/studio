@@ -15,6 +15,7 @@ pub(crate) mod footswitch;
 pub(crate) mod free_pages;
 pub(crate) mod gain_staging;
 pub(crate) mod health;
+pub(crate) mod hits;
 pub(crate) mod hosting;
 pub(crate) mod import_export;
 pub(crate) mod in_place;

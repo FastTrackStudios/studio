@@ -115,6 +115,39 @@ both gains and `matched_null_db` gives the new difference. The inline
 `wav_base64.before` and `wav_base64.after` as mono 16 kHz PCM WAV.
 The comparison writes no audio files.
 
+**How a drum rings out.** Call `listen_listen_hits` (`listen.listen_hits`)
+with the drum's folder as `sum`. The hits are the drum's by name, or seconds:
+
+```json
+{"sum": 12, "of": {"section": "Chorus"}}
+{"sum": 12, "of": {"drum": "Tom 2"}, "change": [{"action": "effects.set_block_parameter", "…": "…"}]}
+{"sum": 12, "hits": [31.2, 33.4], "others": [32.9], "window_ms": 6000}
+```
+
+`of` takes the drum the folder is named for unless told (`Kick`, `Snare`,
+`Tom 2`, `Toms`), from what the drum edit found, where each stroke plays now,
+else from the song's hit items and markers. `section` is every section of that
+name; `range` is between two places, as in `listen_compare`
+(`{"from": 31.2, "to": {"section": "Chorus 2"}}`).
+
+- `fades` has one row a range: `whole`, `note` (half an octave each side of
+  `note_hz`, the drum's lowest strong note), `body` (an octave above it to 2 kHz) and `attack`
+  (2 to 12 kHz). `fade_20db_ms` is from its peak to 20 dB down. Where the next
+  hit comes first it's null, and `falls_db` and `db_per_second` say how far and
+  how fast it got.
+- Each hit is followed for 2.5 s (`window_ms`, up to 8000) but never into the
+  next one. `followed` counts those with room for it. The row is the middle
+  hit's (the median).
+- `soft` and `loud` are the same figures for the two groups of hits, when they
+  are at least 4 dB apart.
+- With `change`, the edits are tried on a copy, as `listen_compare` does, and
+  the same hits are read again. `change.level_db` is how much louder the hits
+  got; every other difference has that taken out. `change.after` is the whole
+  second read.
+- Each mic has its own `fades`. What other drums leak into a mic is part of
+  what it hears, so read a fade that is longer in one mic than in the others
+  with that in mind.
+
 **What a sound goes through on its way to the master.** Call
 `listen_trace_sound` (`listen.trace_sound`). It reads the song, renders
 nothing and changes nothing:

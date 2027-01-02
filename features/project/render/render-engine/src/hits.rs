@@ -21,6 +21,16 @@ pub struct Windows {
 }
 
 impl Windows {
+    /// Only the hits at `kept`.
+    #[must_use]
+    pub fn only(&self, kept: &[usize]) -> Windows {
+        Windows {
+            rate: self.rate,
+            pre: self.pre,
+            hits: kept.iter().filter_map(|n| self.hits.get(*n).cloned()).collect(),
+        }
+    }
+
     /// The hits averaged, sample by sample.
     #[must_use]
     pub fn average(&self) -> Vec<f64> {
@@ -306,19 +316,14 @@ pub fn align(mics: &[Vec<f64>], order: &[usize], rate: u32, pre: usize, request:
     (out, gains(&added(&current), &original, rate, pre))
 }
 
-/// How long after a hit its window runs, s: as asked, else the usual gap
-/// to the next hit, at most 400 ms.
+/// How long after a hit its averaged stretch runs, s: the usual gap to the
+/// next hit, at most as asked and 400 ms.
 #[must_use]
 pub fn post_s(hits: &[f64], window_ms: Option<f64>) -> f64 {
-    if let Some(ms) = window_ms {
-        return ms / 1000.0;
-    }
+    let most = window_ms.unwrap_or(f64::INFINITY).min(render::MAX_AVERAGED_MS) / 1000.0;
     let mut gaps: Vec<f64> = hits.windows(2).map(|w| (w[1] - w[0]).abs()).filter(|g| *g > 0.0).collect();
     gaps.sort_by(f64::total_cmp);
-    gaps.get(gaps.len() / 2)
-        .copied()
-        .unwrap_or(0.4)
-        .min(render::MAX_HIT_WINDOW_MS / 1000.0)
+    gaps.get(gaps.len() / 2).copied().unwrap_or(most).min(most)
 }
 
 /// The request's window before each hit, s.
