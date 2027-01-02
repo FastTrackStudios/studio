@@ -106,7 +106,8 @@ gate and clippy (reported only).
   press that only stops there or keeps the focus isn't counted, and a key compared as
   text is (`scripts/layout-gate.py` says the rule).
 - The layout gate is red for what `main` already has too (#2996). `just layout-new`
-  names only what your branch adds since it left `main`: that one must be clean.
+  names only what your branch adds since it left `main`: fix that, or say why in the
+  pull request (a new crate's recompile count is the integrator's to record).
 - Run `cargo fmt --all` before you commit: the tree is rustfmt-clean (#1811).
   clippy is not in `PR checks`: it has findings. Add it the day it passes on `main`.
 
