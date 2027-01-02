@@ -17,8 +17,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{connect, exit, surface, which};
 
-const USAGE: &str = "\
-session bounce [song]... [options]
+const USAGE: &str = r#"session bounce [song]... [options]
 
   no song named          the song that's open
   --set [name]           every song of a setlist (the one being played)
@@ -37,7 +36,7 @@ session bounce [song]... [options]
   --versions <json>      several versions of each song, 16 at most, each its
                          own file: [{"name":"Loud","change":[...]}], or @file
   --json                 the report as JSON
-  --socket, --session    which app, as `session do`";
+  --socket, --session    which app, as `session do`"#;
 
 /// How often its report is read.
 const EVERY: Duration = Duration::from_millis(500);
