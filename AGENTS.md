@@ -102,6 +102,12 @@ gate and clippy (reported only).
 - A hook (`use_…`) is called at the top of its component, never in a closure or a
   branch with hooks after it: one that runs at some renders only empties the
   window (#2978, #2980). `local/layout` is red for a new one.
+- A key or a press is read through the Action List, not in a handler of your own; a
+  press that only stops there or keeps the focus isn't counted, and a key compared as
+  text is (`scripts/layout-gate.py` says the rule).
+- The layout gate is red for what `main` already has too (#2996). `just layout-new`
+  names only what your branch adds since it left `main`: fix that, or say why in the
+  pull request (a new crate's recompile count is the integrator's to record).
 - Run `cargo fmt --all` before you commit: the tree is rustfmt-clean (#1811).
   clippy is not in `PR checks`: it has findings. Add it the day it passes on `main`.
 

@@ -33,7 +33,7 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    | `local/fmt` | rustfmt on the `.rs` files the PR touches | a file that was clean (or is new) isn't |
    | `local/check` | `cargo check --workspace --all-targets --locked` | it fails |
    | `local/clippy` | `cargo clippy -- --no-deps -D warnings` on the packages `cargo rail plan` names | compilation fails or a finding is in a file the PR touches |
-   | `local/layout` | `scripts/layout-gate.py` | the layout is worse than `layout-baseline.txt` |
+   | `local/layout` | `scripts/layout-gate.py` | the layout is worse than `layout-baseline.txt`. To see only what the PR itself adds: `just layout-new` |
    | `local/lockfile` | `scripts/lockfile-budget.py` | `Cargo.lock` has more outside packages, or more of them in several versions, than `lockfile-budget.txt` |
    | `local/scripts` | the gates' own tests | one fails |
    | `local/tests` | `scripts/ci-tests.py`: the fast set plus the affected packages | a failure not in `scripts/known-failures.txt` that passes on the PR's merge base (see "A test that fails on main too"), or a test binary that hangs |

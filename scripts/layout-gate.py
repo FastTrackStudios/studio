@@ -30,8 +30,17 @@ on can't change while the component is there.
 
     scripts/layout-gate.py                 run `cargo xtask layout` and check it
     scripts/layout-gate.py --from FILE     check a saved output (the tests use this)
+    scripts/layout-gate.py --since [REF]   only what this branch adds: see below
     scripts/layout-gate.py --record        write the baseline (refuses a worse one)
     scripts/layout-gate.py --record --allow-worse
+
+`--since` leaves the baseline alone and asks another question: what is a problem
+here that isn't one where this branch left REF (`origin/main`, when none is
+named)? The same rules, this script's, read both trees. Inputs and hooks are
+told apart by their file and the function they are in, not by their line, so
+code that only moved isn't new, and a renamed file is the file it was. It prints
+what is new and is 1 if anything is, 0 if not. The gate itself can be red for
+what was there before; this shows what you brought.
 
 Baseline format, one problem per line, sorted: `<recompile count or 0><TAB><key>`.
 The key is the tool's line with the volatile parts cut out: source line numbers
@@ -42,11 +51,14 @@ recording); a PR that raises the baseline says why in its message.
 
 from __future__ import annotations
 
+import io
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -66,10 +78,21 @@ HANDLES = re.compile(r"handles (\d+) inputs? itself")
 # action-list.md): a key's identity compared, or a raw press, move or wheel
 # handler. Text fields' typing is counted too; their files are in the
 # baseline, and a new one says why in its message.
-KEY_READ = re.compile(
-    r"\.(?:code|key)\(\)\s*(?:==|!=)|\.(?:code|key)\(\)\.to_string\(\)\.eq|\bCode::(?:Key|Digit|Arrow|Escape|Enter|Delete|Backspace|Comma|Space|Tab)\w*|\bNamedKey::\w+"
-)
-POINTER_READ = re.compile(r"\bon(?:mouse|pointer)(?:down|up|move)\s*:|\bonwheel\s*:")
+# The rule goes by what a handler does, never by its file or its name:
+#   * a press or move that only stops there, or keeps the focus (`e.stop_propagation()`,
+#     `e.prevent_default()`, nothing else), decides nothing and isn't counted;
+#   * `.key()` and `.code()` are also what a table's row and an error are asked:
+#     compared, they count when it's a keyboard event, or a key, on either side;
+#   * a key compared as text (`e.key().to_string() == "Escape"`) counts as one.
+# A key handed on as text to a function is not followed there.
+POINTER_EVENT = re.compile(r"on(?:mouse|pointer)(?:down|up|move)$|onwheel$")
+KEY_EVENT = re.compile(r"onkey(?:down|up|press)$")
+CODE_NAME = re.compile(r"(?:Key|Digit|Arrow|Escape|Enter|Delete|Backspace|Comma|Space|Tab)\w*$")
+KEY_TYPES = {"Key", "NamedKey", "Code"}
+KEY_TEXT = re.compile(r'"(?:Escape|Enter|Tab|Backspace|Delete|Arrow(?:Up|Down|Left|Right)|Home|End|Page(?:Up|Down)|Space|.)"$')
+SETTLES = {"stop_propagation", "prevent_default"}
+# What a key's text is still a key's text after.
+STILL_TEXT = {"to_string", "as_str", "to_lowercase", "to_uppercase", "to_ascii_lowercase", "to_ascii_uppercase"}
 # Where input is the code's whole job, or isn't the app's: not counted.
 INPUT_EXEMPT = re.compile(r"(^|/)(tests?|benches|examples|spikes|vendor|target)(/|\.rs$)|(^|/)tests\.rs$|^xtask/")
 # `<crate>/tests/<name>.rs` or `<crate>/tests/<name>/main.rs`, outside any `src/`.
@@ -167,9 +190,14 @@ def stray_test_programs(paths: list[str]) -> list[str]:
 
 def direct_inputs(path: str, text: str) -> int:
     """How many places in `path`'s `text` read a key or the pointer themselves."""
+    return len(inputs_of(path, text))
+
+
+def inputs_of(path: str, text: str) -> list[tuple[str, str, int]]:
+    """(function, what it reads, line) of each of those places, in order."""
     if not path.endswith(".rs") or not path.startswith(("apps/", "features/")) or INPUT_EXEMPT.search(path):
-        return 0
-    return sum(len(KEY_READ.findall(line)) + len(POINTER_READ.findall(line)) for line in text.splitlines() if not line.lstrip().startswith("//"))
+        return []
+    return Inputs(text).found if re.search(r"on(?:mouse|pointer|wheel)|\.(?:key|code)\(|NamedKey|Code::", text) else []
 
 
 def input_problems(sources: dict[str, str]) -> list[str]:
@@ -187,7 +215,9 @@ class Rust:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.tokens = [match.group() for match in RUST_TOKEN.finditer(text) if not match.group().startswith(("//", "/*"))]
+        found = [match for match in RUST_TOKEN.finditer(text) if not match.group().startswith(("//", "/*"))]
+        self.tokens = [match.group() for match in found]
+        self.places = [match.start() for match in found]
         self.end: dict[int, int] = {}
         opened: list[int] = []
         for i, token in enumerate(self.tokens):
@@ -195,6 +225,9 @@ class Rust:
                 opened.append(i)
             elif token in CLOSES and opened:
                 self.end[opened.pop()] = i
+
+    def line(self, i: int) -> int:
+        return self.text.count("\n", 0, self.places[i]) + 1
 
     def until(self, i: int, stops: set[str]) -> int:
         """The next of `stops` from `i` on, brackets skipped whole."""
@@ -215,6 +248,154 @@ class Rust:
     def is_hook(self, i: int) -> bool:
         called = self.tokens[i + 1 : i + 3]
         return bool(HOOK.match(self.tokens[i])) and self.tokens[i - 1] not in {"fn", "."} and (called[:1] == ["("] or called == ["::", "<"])
+
+
+class Inputs(Rust):
+    """Each place a file reads a key or the pointer itself."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.start = {close: opened for opened, close in self.end.items()}
+        self.events = self.keyboard_events()
+        places: list[tuple[int, str]] = []
+        for i, token in enumerate(self.tokens):
+            if POINTER_EVENT.match(token) and self.at(i + 1) == ":" and not self.only_settles(i + 2):
+                places.append((i, token))
+            elif token == "NamedKey" and self.at(i + 1) == "::" or token == "Code" and self.at(i + 1) == "::" and CODE_NAME.match(self.at(i + 2)):
+                places.append((i, f"{token}::{self.at(i + 2)}"))
+            elif token == "." and self.at(i + 1) in {"key", "code"} and self.tokens[i + 2 : i + 4] == ["(", ")"]:
+                places += self.key_read(i)
+        tests = self.test_modules()
+        bodies = self.functions()
+        self.found = [
+            (self.around(i, bodies), what, self.line(i)) for i, what in sorted(places) if not any(a < i < b for a, b in tests)
+        ]
+
+    def at(self, i: int) -> str:
+        return self.tokens[i] if 0 <= i < len(self.tokens) else ""
+
+    @staticmethod
+    def around(i: int, bodies: list[tuple[str, int, int, bool]]) -> str:
+        """The innermost function `i` is in."""
+        return max(((start, name) for name, start, end, _ in bodies if start < i < end), default=(0, ""))[1]
+
+    def test_modules(self) -> list[tuple[int, int]]:
+        """From where to where each `#[cfg(test)] mod … { }` is: tests press keys too."""
+        found = []
+        for i, token in enumerate(self.tokens):
+            if token == "mod" and self.at(i + 2) == "{" and self.tokens[max(0, i - 7) : i] == ["#", "[", "cfg", "(", "test", ")", "]"]:
+                found.append((i, self.end.get(i + 2, i)))
+        return found
+
+    def keyboard_events(self) -> set[str]:
+        """The names a keyboard event has anywhere in the file: what `onkeydown`'s closure takes, or what is typed as one."""
+        names = set()
+        for i, token in enumerate(self.tokens):
+            if KEY_EVENT.match(token) and self.at(i + 1) == ":":
+                j = i + 2 + (self.at(i + 2) == "move")
+                if self.at(j) == "|":
+                    names.add(self.at(j + 1 + (self.at(j + 1) == "mut")))
+            elif token == ":" and self.at(i - 1).isidentifier():
+                for j in range(i + 1, i + 8):
+                    if self.at(j) in {",", ")", "|", "=", "{", ";", ""}:
+                        break
+                    if "Keyboard" in self.at(j):
+                        names.add(self.at(i - 1))
+        return names - {"_"}
+
+    def only_settles(self, i: int) -> bool:
+        """Whether the closure at `i` does nothing but stop its own event: one call or more, and not a thing besides."""
+        i += self.at(i) == "move"
+        if self.at(i) != "|":
+            return False
+        event = self.at(i + 1 + (self.at(i + 1) == "mut"))
+        body = self.until(i + 1, {"|"}) + 1
+        end = self.end.get(body, body) if self.at(body) == "{" else self.until(body, {",", ";"} | CLOSES)
+        body += self.at(body) == "{"
+        did = 0
+        while body < end:
+            if self.tokens[body : body + 2] != [event, "."] or self.at(body + 2) not in SETTLES or self.tokens[body + 3 : body + 5] != ["(", ")"]:
+                return False
+            did, body = did + 1, body + 5
+            if body < end and self.at(body) != ";":
+                return False
+            body += 1
+        return did > 0
+
+    def root(self, dot: int) -> int:
+        """Where what the `.` at `dot` is asked of begins: `event` of `event.data().key()`."""
+        i = dot - 1
+        while True:
+            if self.at(i) in CLOSES and i in self.start:
+                i = self.start[i] - 1
+            elif self.at(i - 1) in {".", "::"}:
+                i -= 2
+            else:
+                return i
+
+    def key_read(self, dot: int) -> list[tuple[int, str]]:
+        """What is read of the key that the `.` at `dot` asks for: compared, or matched as text."""
+        root, method = self.root(dot), self.at(dot + 1)
+        known = self.at(root) in self.events
+        after = self.past_text(dot + 4)
+        text = after > dot + 4
+        if self.at(after) == "." and self.at(after + 1) in {"eq", "eq_ignore_ascii_case"}:
+            return [(dot, f"{method}() as text")] if known or KEY_TEXT.match(self.at(after + 3 + (self.at(after + 3) == "&"))) else []
+        if self.at(after) in {"==", "!="}:
+            other = self.tokens[after + 1 : self.until(after + 1, {"&&", "||", ",", ";", "{", "=>"} | CLOSES)]
+            is_key = bool(other) and (not KEY_TYPES.isdisjoint(other) or KEY_TEXT.match(other[0]))
+            return [(dot, f"{method}() compared")] if known or is_key else []
+        if not text:
+            return []
+        before = root - 1
+        while self.at(before) in {"&", "*"}:
+            before -= 1
+        if self.at(after) == ";" and self.at(before) == "=" and self.at(before - 1).isidentifier():
+            return self.named_text(self.at(before - 1), after, known)
+        return self.text_matched(before, after, known)
+
+    def past_text(self, i: int) -> int:
+        """Past `.to_string()`, `.as_str()` and what else leaves a text a text."""
+        while self.at(i) == "." and self.at(i + 1) in STILL_TEXT and self.tokens[i + 2 : i + 4] == ["(", ")"]:
+            i += 4
+        return i
+
+    def named_text(self, name: str, i: int, known: bool) -> list[tuple[int, str]]:
+        """Where `name`, a key's text from `i` on, is compared or matched before its block ends."""
+        found: list[tuple[int, str]] = []
+        depth = 0
+        while i < len(self.tokens) and depth >= 0:
+            token = self.tokens[i]
+            depth += (token in OPENS) - (token in CLOSES)
+            if token == name and self.at(i - 1) != ".":
+                after = self.past_text(i + 1)
+                if self.at(after) == "." and self.at(after + 1) in {"eq", "eq_ignore_ascii_case"} and known:
+                    found.append((i, "a key's text compared"))
+                elif self.at(after) in {"==", "!="} and (known or KEY_TEXT.match(self.at(after + 1))):
+                    found.append((i, "a key's text compared"))
+                else:
+                    before = i - 1
+                    while self.at(before) in {"&", "*"}:
+                        before -= 1
+                    found += self.text_matched(before, after, known)
+            i += 1
+        return found
+
+    def text_matched(self, before: int, after: int, known: bool) -> list[tuple[int, str]]:
+        """Each text a `match` or a `matches!` (its word just before, at `before`) holds the key's text to."""
+        if self.at(before) == "match" and self.at(after) == "{":
+            inside, end, ends = after + 1, self.end.get(after, after), {"=>", "|", "if"}
+        elif self.tokens[max(0, before - 2) : before + 1] == ["matches", "!", "("] and self.at(after) == ",":
+            inside, end, ends = after + 1, self.end.get(before, after), {"|", "if", ",", ")"}
+        else:
+            return []
+        found, i = [], inside
+        while i < end:
+            token = self.tokens[i]
+            if token.startswith('"') and self.at(i + 1) in ends and (known or KEY_TEXT.match(token)):
+                found.append((i, f"the key {token}"))
+            i = self.end.get(i, i) + 1
+        return found
 
 
 def loose_hooks(text: str) -> list[tuple[str, str, str]]:
@@ -335,28 +516,103 @@ def branch_problems(manifests: dict[str, str]) -> list[str]:
     return problems
 
 
-def tracked_manifests(paths: list[str]) -> dict[str, str]:
-    return {path: (ROOT / path).read_text(errors="replace") for path in paths if Path(path).name == "Cargo.toml" and (ROOT / path).is_file()}
+def tracked_manifests(paths: list[str], root: Path = ROOT) -> dict[str, str]:
+    return {path: (root / path).read_text(errors="replace") for path in paths if Path(path).name == "Cargo.toml" and (root / path).is_file()}
 
 
-def tracked_sources(paths: list[str]) -> dict[str, str]:
-    return {path: (ROOT / path).read_text(errors="replace") for path in paths if path.endswith(".rs") and (ROOT / path).is_file()}
+def tracked_sources(paths: list[str], root: Path = ROOT) -> dict[str, str]:
+    return {path: (root / path).read_text(errors="replace") for path in paths if path.endswith(".rs") and (root / path).is_file()}
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
 
 
 def tracked_files() -> list[str]:
-    done = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True)
-    return done.stdout.splitlines()
+    return git("ls-files").splitlines()
 
 
-def run_layout() -> tuple[int, str]:
-    done = subprocess.run(
-        ["cargo", "xtask", "layout"], cwd=ROOT, capture_output=True, text=True, check=False
-    )
+def run_layout(root: Path = ROOT) -> tuple[int, str]:
+    """This tree's tool, on `root`: it checks the workspace it is started in."""
+    command = ["cargo", "xtask", "layout"] if root == ROOT else ["cargo", "run", "-q", "-p", "xtask", "--manifest-path", str(ROOT / "Cargo.toml"), "--", "layout"]
+    done = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
     return done.returncode, done.stdout + done.stderr
+
+
+Place = tuple[str, str, str]  # a file, the function, and what is read or called there
+
+
+def places(sources: dict[str, str]) -> dict[Place, list[int]]:
+    """Each input and each loose hook in `sources`, with the lines it is at (a hook's isn't known: 0)."""
+    found: dict[Place, list[int]] = defaultdict(list)
+    for path, text in sources.items():
+        for name, what, line in inputs_of(path, text):
+            found[path, name, f"reads {what}"].append(line)
+        if path.startswith(("apps/", "features/")) and not INPUT_EXEMPT.search(path):
+            for name, hook, where in loose_hooks(text):
+                found[path, name, f"calls {hook} in {where}"].append(0)
+    return found
+
+
+def added(now: dict[str, str], before: dict[str, str], renamed: dict[str, str]) -> list[str]:
+    """What `now`'s files read or call that `before`'s didn't, a line for each; `renamed` is new path -> old path."""
+    was = Counter({place: len(lines) for place, lines in places(before).items()})
+    found = []
+    for (path, name, what), lines in sorted(places(now).items()):
+        more = len(lines) - was[renamed.get(path, path), name, what]
+        if more > 0:
+            at = ", ".join(str(line) for line in lines if line)
+            found.append(f"{path}{f':{at}' if at else ''}: `{name}` {what}" + (f" ({more} more than before)" if more < len(lines) else ""))
+    return found
+
+
+def changed_files(base: str) -> tuple[list[str], list[str], dict[str, str]]:
+    """(files here, files there, new path -> old path) of what differs from `base`, uncommitted and untracked files too."""
+    here, there, renamed = git("ls-files", "--others", "--exclude-standard").splitlines(), [], {}
+    for line in git("diff", "--name-status", "-M", base).splitlines():
+        kind, *paths = line.split("\t")
+        if kind[0] != "A":
+            there.append(paths[0])
+        if kind[0] != "D":
+            here.append(paths[-1])
+        if kind[0] == "R":
+            renamed[paths[1]] = paths[0]
+    return here, there, renamed
+
+
+def since(ref: str) -> int:
+    """Print what is a problem here and wasn't where this branch left `ref`; 1 if anything is."""
+    base = git("merge-base", "HEAD", ref).strip()
+    here, there, renamed = changed_files(base)
+    with tempfile.TemporaryDirectory() as folder:
+        tree = Path(folder)
+        packed = subprocess.run(["git", "archive", base], cwd=ROOT, capture_output=True, check=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
+            archive.extractall(tree, filter="tar")
+        outputs = []
+        for root, files in ((ROOT, sorted({*tracked_files(), *here})), (tree, git("ls-tree", "-r", "--name-only", base).splitlines())):
+            status, output = run_layout(root)
+            if status != 0 and not problems(output):
+                sys.stderr.write(output[-4000:])
+                print(f"layout-gate: `cargo xtask layout` failed without naming any problem, in {root}", file=sys.stderr)
+                return 2
+            present = [path for path in files if (root / path).is_file()]
+            output += "\n" + "\n".join(stray_test_programs(present) + branch_problems(tracked_manifests(present, root)))
+            outputs.append(problems(output))
+        worse = [line.replace(", baseline ", ", was ") for line in compare(*outputs)[0]]
+        worse += added(tracked_sources(here), tracked_sources(there, tree), renamed)
+    if worse:
+        print(f"layout-gate: NEW since {base[:10]}, where this branch left {ref} ({len(worse)}):", file=sys.stderr)
+        print("\n".join(f"  {line}" for line in worse), file=sys.stderr)
+        return 1
+    print(f"layout-gate: nothing new since {base[:10]}, where this branch left {ref}")
+    return 0
 
 
 def main(argv: list[str]) -> int:
     args = argv[1:]
+    if "--since" in args:
+        return since((args[args.index("--since") + 1 :] or ["origin/main"])[0])
     record = "--record" in args
     allow_worse = "--allow-worse" in args
     if "--from" in args:
