@@ -82,6 +82,11 @@ pr-merge n *args:
 pr-verify-full n *args:
     python3 -I scripts/pr-verify.py --full {{n}} {{args}}
 
+# The gate can be red for what main already has; this is red only for what you bring. Another branch to compare with: `just layout-new origin/x`
+# The layout problems this branch adds since it left main, by file and function
+layout-new ref="origin/main":
+    python3 -I scripts/layout-gate.py --since {{ref}}
+
 # After fixing layout problems: lower layout-baseline.txt (it refuses to record a worse one)
 layout-baseline:
     python3 -I scripts/layout-gate.py --record

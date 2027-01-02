@@ -88,6 +88,78 @@ class LayoutGate(unittest.TestCase):
         worse, better = gate.compare(fewer, before)
         self.assertEqual((worse, len(better)), ([], 1))
 
+    def reads(self, body: str) -> list[str]:
+        return [what for _, what, _ in gate.inputs_of("features/a/b/c/src/lib.rs", f"fn View() -> Element {{ {body} }}")]
+
+    def test_a_press_that_only_stops_there_is_not_an_input(self):
+        for body in (
+            "onmousedown: move |e| e.stop_propagation(),",
+            "onpointerdown: move |event| event.prevent_default(),",
+            "onpointerup: |e: PointerEvent| e.stop_propagation(),",
+            "onpointermove: move |mut e: PointerEvent| { e.stop_propagation(); e.prevent_default(); },",
+            "onwheel: move |e| { e.stop_propagation() }",
+        ):
+            with self.subTest(body):
+                self.assertEqual(self.reads(body), [])
+
+    def test_a_press_that_stops_there_and_does_anything_else_is_an_input(self):
+        for body in (
+            "onmousedown: move |e| { e.stop_propagation(); open.set(true); },",
+            "onmousedown: move |e| { open.set(true); e.stop_propagation(); },",
+            "onmousedown: move |e| { if !outside { e.stop_propagation() } },",
+            "onmousedown: move |e| other.stop_propagation(),",
+            "onmousedown: move |e| e.stop_propagation().then(run),",
+            "onmousedown: move |e| { let at = e.client_coordinates(); e.stop_propagation(); },",
+            "onmousedown: move |_| {},",
+            "onmousedown: pressed,",
+        ):
+            with self.subTest(body):
+                self.assertEqual(self.reads(body), ["onmousedown"])
+
+    def test_the_name_of_a_row_and_an_errors_code_are_not_keys(self):
+        for body in ("rows.iter().find(|row| row.key() == key)", "had.key() != row.key()", "Err(why) => why.code() == Self::NOT_FOUND", 'row.key().to_string() == "Intro"'):
+            with self.subTest(body):
+                self.assertEqual(self.reads(body), [])
+
+    def test_a_key_event_compared_with_anything_is_an_input(self):
+        self.assertEqual(self.reads("onkeydown: move |e| if e.key() == wanted { run() },"), ["key() compared"])
+        self.assertEqual(self.reads("let f = |e: KeyboardEvent| e.data().code() != wanted;"), ["code() compared"])
+        self.assertEqual(self.reads("if pressed.key() == Key::Enter { run() }"), ["key() compared"], "a key on the other side is enough")
+
+    def test_a_key_compared_as_text_is_an_input(self):
+        event = "onkeydown: move |e| "
+        for body in (
+            'if e.key().to_string() == "Escape" { run() },',
+            'if e.key().to_string().as_str() == "q" { run() },',
+            'if e.key().to_string().eq_ignore_ascii_case("e") { run() },',
+            'if e.key().to_string().to_lowercase() == "e" { run() },',
+            'if matches!(e.key().to_string().as_str(), "Escape") { run() },',
+            'match e.key().to_string().as_str() { "Escape" => run(), _ => {} },',
+            '{ let key = e.key().to_string(); if key == "Escape" { run() } },',
+        ):
+            with self.subTest(body):
+                self.assertEqual(len(self.reads(event + body)), 1)
+        self.assertEqual(len(self.reads(event + 'match e.key().to_string().as_str() { "Enter" | "x" => run("Tab"), _ => {} },')), 2, "each key it holds it to, and not what it runs")
+        self.assertEqual(self.reads('let key = row.key().to_string(); if key == "Intro" { run() }'), [])
+
+    def test_a_test_module_presses_keys_and_is_not_counted(self):
+        text = "fn a() { k == NamedKey::Enter } #[cfg(test)] mod tests { fn b() { k == NamedKey::Escape } }"
+        self.assertEqual(gate.inputs_of("features/a/b/c/src/lib.rs", text), [("a", "NamedKey::Enter", 1)])
+
+    def test_since_names_what_a_branch_adds_by_file_and_function_not_by_line(self):
+        path = "features/a/src/lib.rs"
+        before = {path: "fn A() { onmousedown: go, }\nfn B() { onclick: go, }"}
+        self.assertEqual(gate.added(before, before, {}), [])
+        self.assertEqual(gate.added({path: "\n\n" + before[path]}, before, {}), [], "it only moved")
+        self.assertEqual(gate.added({"features/b/src/lib.rs": before[path]}, before, {"features/b/src/lib.rs": path}), [], "the file was renamed")
+        self.assertEqual(gate.added({}, before, {}), [], "fewer is fine")
+        other = {path: "fn A() { onclick: go, }\nfn B() { onmousedown: go, }"}
+        self.assertEqual(gate.added(other, before, {}), [f"{path}:2: `B` reads onmousedown"], "as many in the file, but another function's")
+        twice = {path: "fn A() { onmousedown: go,\nonmousedown: go, }"}
+        self.assertEqual(gate.added(twice, before, {}), [f"{path}:1, 2: `A` reads onmousedown (1 more than before)"])
+        hook = {path: before[path] + "\nfn C() -> Element { if a { use_drop(|| {}); } use_signal(|| 1); }"}
+        self.assertEqual(gate.added(hook, before, {}), [f"{path}: `C` calls use_drop in `if`"])
+
     def test_the_committed_baseline_reads_back_as_itself(self):
         baseline = HERE.parent / "layout-baseline.txt"
         if baseline.exists():
