@@ -194,6 +194,13 @@ impl Inner {
             .is_none_or(|version| !self.doc.is_at(version))
     }
 
+    pub(crate) fn at(&self) -> crate::SongAt {
+        crate::SongAt {
+            revision: self.kept.history.revision().0,
+            edited_since: self.edited_since_last_step(),
+        }
+    }
+
     /// Keep the song as it is now as a step, for what was edited since the
     /// last to have one to go back to.
     fn keep_as_a_step(&mut self, when: history::When) {
@@ -988,7 +995,7 @@ impl SessionHistory {
             why: why.to_string(),
         })?;
         let (text_file, state) = match read {
-            Some(state) => (crate::song_file(folder), state),
+            Some((state, _)) => (crate::song_file(folder), state),
             None => {
                 let inner = self.inner();
                 let open = inner.folder.as_ref().ok_or(ProjectFileError::Untitled)?;

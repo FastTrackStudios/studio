@@ -84,8 +84,9 @@ impl Engine {
         }
     }
 
-    /// One song, read when its turn comes; the open one as it is now, so
-    /// going on to another song (a set playing on) doesn't change it.
+    /// One song, read when its turn comes; the open one, and one being edited
+    /// beside it, as it is now: what's done next, or going on to another
+    /// song (a set playing on), doesn't change it.
     fn song_to_bounce(&self, (title, found, part): Found, request: &BounceRequest) -> SongToBounce {
         let load = self.album_loader(found, part);
         let named = request.stems.then(|| request.buses.clone());
@@ -98,6 +99,8 @@ impl Engine {
                 let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
                 let buses = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
                 Ok(Loaded {
+                    revision: Some(song.at.revision),
+                    edited_since: song.at.edited_since,
                     mix: Arc::new(song),
                     span: part.map(|part| render::Span::new(part.start, part.end)),
                     buses: buses.tracks,
@@ -125,7 +128,19 @@ impl Engine {
             .ok()
             .filter(|folder| is_open(folder))
             .map(|_| mixdown.as_it_is())
-            .filter(|_| found.as_ref().is_ok_and(|folder| is_open(folder)));
+            .filter(|_| found.as_ref().is_ok_and(|folder| is_open(folder)))
+            .or_else(|| {
+                // Edited while another is open (a call's `song`): in memory
+                // already, so taken now too. Not read: asked again, and why
+                // said, when its turn comes.
+                let folder = found.as_ref().ok()?;
+                let is_edited = self
+                    .session
+                    .songs_edited()
+                    .iter()
+                    .any(|edited| crate::parts::songs::same(edited, folder));
+                is_edited.then(|| mixdown.song_in(folder).ok()).flatten()
+            });
 
         move || {
             let song = match now {

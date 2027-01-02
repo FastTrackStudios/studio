@@ -18,6 +18,7 @@ mod dock_actions;
 mod drawn_copy;
 mod drum_edit;
 mod effects_not_running;
+mod exports;
 mod gestures;
 mod grouped_move;
 #[cfg(feature = "showcase")]

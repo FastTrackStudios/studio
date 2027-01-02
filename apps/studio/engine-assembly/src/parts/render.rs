@@ -66,6 +66,7 @@ impl Engine {
                 if self.bounces.running() {
                     return Err(Refusal::Listen(render::ListenError::RenderRunning));
                 }
+                self.take_in_what_is_heard();
                 self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
                     .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
                 self.start_bounce(asked.clone()).map(|report| answer(serde_json::to_value(report)))
@@ -74,6 +75,7 @@ impl Engine {
             // song, once every plug-in it uses is found.
             Action::Listen(listen) => {
                 if renders_the_mix(listen) {
+                    self.take_in_what_is_heard();
                     self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
                         .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
                 }
