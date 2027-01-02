@@ -488,7 +488,13 @@ fn a_stages_curve_is_what_it_does_to_a_sound() {
             band(id::BAND_GAIN, 2, 9.0),
             band(id::BAND_GAIN, 0, -3.0),
         ]),
-        set(&[of(id::MODEL, 1.0), of(id::PULTEC_EQ_IN, 1.0), of(id::PULTEC_LOW_BOOST, 6.0)]),
+        // (Its dial barely moves anything in the first half.)
+        set(&[
+            of(id::MODEL, 1.0),
+            of(id::PULTEC_EQ_IN, 1.0),
+            of(id::PULTEC_LOW_FREQ, 3.0),
+            of(id::PULTEC_LOW_BOOST, 12.0),
+        ]),
         set(&[
             of(id::MODEL, 2.0),
             of(id::NEVE_EQ_IN, 1.0),
