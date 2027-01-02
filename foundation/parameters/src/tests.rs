@@ -350,3 +350,79 @@ fn what_envelopes_hold_is_over_what_was_set_until_its_let_go() {
     assert!(automated.moved() && !automated.holds());
     assert_eq!(over(&automated), [3.0, 0.5, 0.0]);
 }
+
+#[test]
+fn a_reading_changes_what_is_said_never_what_is_held() {
+    // The EQ's Q: √2 times what its window shows.
+    let root = core::f64::consts::SQRT_2;
+    let q = Parameter::new("q", "Q", Unit::Number { decimals: 2 }, 0.025 * root, 40.0 * root, 1.0).with_reading(Reading::Times(1.0 / root));
+    assert_eq!((q.default, q.text(1.0).as_str()), (1.0, "0.71"));
+    assert!(close(q.parse("0.7").unwrap(), 0.7 * root));
+    assert!(close(q.shown(q.max), 40.0) && close(q.held(40.0), q.max));
+    assert_eq!(q.parse("100").unwrap(), q.max, "held in range by what is held");
+    assert!(close(q.read("100").unwrap(), 100.0 * root), "read says what was written");
+    // Its place on the knob is the held value's, as it was.
+    let bare = Parameter {
+        reading: Reading::AsHeld,
+        ..q.clone()
+    };
+    assert_eq!(q.normalize(1.0), bare.normalize(1.0));
+    assert_eq!(bare.text(1.0), "1.00");
+}
+
+#[test]
+fn a_place_between_two_rates_reads_in_hertz() {
+    let rate = Parameter::new("rate", "Rate", Unit::Hertz, 0.0, 1.0, 0.5).with_reading(Reading::Between { low: 0.05, high: 20.0 });
+    assert_eq!(rate.text(0.5), "1.0 Hz");
+    assert!(close(rate.shown(0.0), 0.05) && close(rate.shown(1.0), 20.0));
+    assert!(close(rate.held(rate.shown(0.3)), 0.3));
+    assert_eq!(rate.parse("0 Hz").unwrap(), 0.0, "below the slowest");
+    assert_eq!(rate.parse("20 Hz").unwrap(), 1.0);
+}
+
+#[test]
+fn the_shown_number_is_the_one_printed() {
+    let of = |unit| Parameter::new("a", "A", unit, 0.0, 2.0, 1.0);
+    for (unit, plain, shown, called) in [
+        (Unit::Percent, 0.35, 35.0, "%"),
+        (Unit::Balance, 1.0, 100.0, "% (left below 0, right above)"),
+        (Unit::Gain, 1.0, 0.0, "dB"),
+        (Unit::Gain, 0.0, SILENCE_DB, "dB"),
+        (Unit::Hertz, 2.0, 2.0, "Hz"),
+        (Unit::Toggle, 1.0, 1.0, "switch"),
+    ] {
+        let parameter = of(unit);
+        assert!(close(parameter.shown(plain), shown), "{parameter:?}");
+        assert!(close(parameter.held(shown), plain), "{parameter:?}");
+        assert_eq!(parameter.unit_text(), called);
+    }
+}
+
+#[test]
+fn what_each_does_is_said_once_for_all_numbered_alike() {
+    let all = vec![
+        Parameter::toggle("gain_2", "Two", false),
+        Parameter::toggle("gain_13", "Thirteen", false),
+        Parameter::toggle("step_2_1", "Step", false),
+        Parameter::toggle("odd_1", "Odd", false),
+        Parameter::toggle("new", "New", false),
+    ];
+    let said = described(all, |id| match id {
+        "gain_#" => "How much.",
+        "step_#_#" => "How high.",
+        "odd_1" => "Its own.",
+        _ => "",
+    });
+    let said: Vec<&str> = said.iter().map(|parameter| &*parameter.about).collect();
+    assert_eq!(said, ["How much.", "How much.", "How high.", "Its own.", ""]);
+    assert_eq!(unnumbered("split-band"), "split-band");
+}
+
+#[test]
+fn what_it_does_is_kept_and_an_old_description_still_reads() {
+    let told = Parameter::toggle("on", "On", false).with_about("Turns it on.");
+    let json = serde_json::to_string(&told).unwrap();
+    assert_eq!(serde_json::from_str::<Parameter>(&json).unwrap(), told);
+    let bare = serde_json::to_string(&Parameter::toggle("on", "On", false)).unwrap();
+    assert!(!bare.contains("about") && !bare.contains("reading"), "{bare}");
+}

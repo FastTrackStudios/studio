@@ -9,11 +9,12 @@ use crate::param::{ParamSpec, Unit};
 const SHAPES: &[&str] = &["Clean", "Op-Amp", "Tube", "Transformer", "Diode", "Hard"];
 
 pub const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("drive", "Drive", Unit::Db, 0.0, 24.0, 6.0),
-    ParamSpec::choice("shape", "Shape", SHAPES),
-    ParamSpec::new("bias", "Bias", Unit::Plain(2), -1.0, 1.0, 0.0),
-    ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0),
-    ParamSpec::new("level", "Level", Unit::Db, -24.0, 12.0, 0.0),
+    ParamSpec::new("drive", "Drive", Unit::Db, 0.0, 24.0, 6.0).about("How hard the sound is pushed into the shape."),
+    ParamSpec::choice("shape", "Shape", SHAPES).about("The curve that bends it."),
+    ParamSpec::new("bias", "Bias", Unit::Plain(2), -1.0, 1.0, 0.0)
+        .about("Pushes the curve off its middle: even harmonics. 0 is even on both sides."),
+    ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0).about("How much driven sound against the untouched one."),
+    ParamSpec::new("level", "Level", Unit::Db, -24.0, 12.0, 0.0).about("Level after it."),
 ];
 
 pub struct Drive {

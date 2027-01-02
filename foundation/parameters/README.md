@@ -99,3 +99,15 @@ and the engine's assembly joins them. `parameters-fake` is a catalogue in
 memory for tests; `parameters-conformance` is what every catalogue
 promises (each listed parameter describes as listed and is valid, text
 reads back as itself, an unknown id is unresolved).
+
+## What a setting does, and the numbers people read
+
+Every parameter of ours also says what it does in one line (`about`,
+given by its contract's `about.rs` through `parameters::described`), and,
+where a song holds something else than the editor shows, how the two
+relate (`reading`): `shown(held)` and `held(shown)` go between them,
+`text` and `parse` always speak the shown one. Two differ today: the
+EQ's `q_#` is held 1.414 times the Q shown (1 is a Butterworth band,
+Q 0.707), and the modulation's `rate` is held as its knob's place and
+shown in hertz. What a song holds, and so what it sounds like, is the
+same as before; only what a person reads and types is the shown number.

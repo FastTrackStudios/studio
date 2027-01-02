@@ -1,5 +1,5 @@
 {
-"version": "1.76",
+"version": "1.78",
 "contracts": {
 "account": {
  "actions": {
@@ -1160,6 +1160,14 @@
   "update_matricks_preset": {"effect":"changes","input":{"properties":{"name":{"type":"string"},"source":{"type":"string"}},"required":["name","source"],"type":"object"},"needs":"edit","since":"1.0"}
  },
  "definitions": {}
+},
+"effect_settings": {
+ "actions": {
+  "set_effect_settings": {"effect":"changes","input":{"properties":{"settings":{"additionalProperties":{"$ref":"#/$defs/Setting"},"type":"object"},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot","settings"],"type":"object"},"needs":"edit","since":"1.78"}
+ },
+ "definitions": {
+  "Setting": {"anyOf":[{"type":"boolean"},{"format":"double","type":"number"},{"type":"string"}]}
+ }
 },
 "effects": {
  "actions": {
@@ -2364,7 +2372,9 @@
 "plugin_query": {
  "actions": {
   "close_editor": {"effect":"changes","input":{"properties":{"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"needs":"edit","since":"1.0"},
-  "list_effect_parameters": {"effect":"reads","input":{"properties":{"choices":{"default":false,"type":"boolean"},"filter":{"default":null,"type":["string","null"]},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"needs":"edit","since":"1.0"},
+  "describe_effect": {"effect":"reads","input":{"properties":{"effect":{"type":"string"},"filter":{"default":null,"type":["string","null"]}},"required":["effect"],"type":"object"},"needs":"edit","since":"1.78"},
+  "list_effect_kinds": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"needs":"edit","since":"1.78"},
+  "list_effect_parameters": {"effect":"reads","input":{"properties":{"changed":{"type":"boolean"},"choices":{"default":false,"type":"boolean"},"filter":{"default":null,"type":["string","null"]},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"needs":"edit","since":"1.0"},
   "list_effects": {"effect":"reads","input":{"properties":{"track":{"format":"uint64","minimum":0,"type":"integer"}},"required":["track"],"type":"object"},"needs":"edit","since":"1.0"},
   "open_editor": {"effect":"changes","input":{"properties":{"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"needs":"edit","since":"1.0"},
   "reload_plugin": {"effect":"changes","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"needs":"edit","since":"1.0"}

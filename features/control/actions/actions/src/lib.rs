@@ -503,6 +503,7 @@ impl Action {
             | Action::Streaming(_)
             | Action::MediaFinding(_)
             | Action::PluginQuery(_)
+            | Action::EffectSettings(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
@@ -928,6 +929,9 @@ pub enum Refusal {
     VideoCapture(video_decoder::writer::CaptureError),
     #[error(transparent)]
     PluginQuery(plugin_host::ReloadError),
+    /// An effect's settings': none called that, or not a value of it.
+    #[error(transparent)]
+    EffectSettings(effect_settings::SettingRefused),
     #[error(transparent)]
     Workspace(workspace::WorkspaceError),
     #[error(transparent)]
@@ -1089,6 +1093,7 @@ from_errors!(
     MediaFinding(media_finding::Refused),
     VideoCapture(video_decoder::writer::CaptureError),
     PluginQuery(plugin_host::ReloadError),
+    EffectSettings(effect_settings::SettingRefused),
     Workspace(workspace::WorkspaceError),
     Dock(workspace::DockError),
     Windows(workspace::WindowsError),
@@ -1219,6 +1224,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "lighting_item",
         "grouped",
         "effects",
+        "effect_settings",
         "effects_move",
         // An analysis lands in a chain.
         "analysis",
@@ -2884,9 +2890,15 @@ actions! {
     PluginQuery("plugin_query", plugin_host::PluginQuery, plugin_host::PluginQuery) {
         ListEffects "list_effects" Reads,
         ListEffectParameters "list_effect_parameters" Reads,
+        DescribeEffect "describe_effect" Reads,
+        ListEffectKinds "list_effect_kinds" Reads,
         ReloadPlugin "reload_plugin" Changes,
         OpenEditor "open_editor" Changes,
         CloseEditor "close_editor" Changes,
+    }
+    // One of our own effects set by name, in the units its window shows.
+    EffectSettings("effect_settings", effect_settings::EffectSettingsAction, effect_settings::EffectSettingsAction) {
+        SetEffectSettings "set_effect_settings" Changes,
     }
     Workspace("workspace", workspace::WorkspaceAction, workspace::WorkspaceAction) {
         SetMode "set_mode" Changes,

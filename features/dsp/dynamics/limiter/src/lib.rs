@@ -7,6 +7,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, ParameterId, Taper, Unit};
@@ -33,6 +35,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     alloc::vec![
         // Gain into the limiter: drives the signal against the ceiling.
         Parameter::new(id::INPUT, "Input", Unit::Decibels, -12.0, 24.0, 0.0),
@@ -93,6 +100,11 @@ mod tests {
 /// Lookahead and fourfold detection are always on.
 #[must_use]
 pub fn master_parameters() -> Vec<Parameter> {
+    ::parameters::described(master_listed(), about::about)
+}
+
+/// [`master_parameters`], before what each does is said.
+fn master_listed() -> Vec<Parameter> {
     let mut list = parameters();
     list.truncate(3);
     list[1].default = -1.0;

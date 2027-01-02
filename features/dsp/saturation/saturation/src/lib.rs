@@ -17,6 +17,7 @@
 
 extern crate alloc;
 
+mod about;
 mod curves;
 pub mod multiband;
 pub mod profiles;
@@ -125,6 +126,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// circuit as designed**, `profiles::Controls`).
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
     let default_profile = profiles::profile_index(DEFAULT_PROFILE).unwrap_or(0);
     let mut all = alloc::vec![

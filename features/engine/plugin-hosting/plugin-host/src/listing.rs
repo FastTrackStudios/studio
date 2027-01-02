@@ -37,7 +37,9 @@ pub struct EffectListing {
     pub instance: Option<InstanceId>,
 }
 
-/// One parameter, as listed.
+/// One parameter, as listed: what it's at, and what it can be. Every number
+/// is the one its window shows, in `unit` (35 for 35 %, an EQ's real Q):
+/// what `effect_settings.set_effect_settings` takes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ParameterListing {
     /// Its place in the plug-in's own order, from 0.
@@ -47,8 +49,31 @@ pub struct ParameterListing {
     /// As the plug-in writes it (`-18.0 dB`, `Plate`).
     pub value: String,
     pub normalized: Normalized,
-    /// A choice's names; empty otherwise, or when not asked for.
+    /// `value` as a number in `unit`: of a choice, its place from 0.
     #[serde(default)]
+    pub shown: f64,
+    /// What the effect holds for it, where that isn't `shown`: the plain value
+    /// `effects.set_block_parameter` takes (0.35 for 35 %, 1.414 times an
+    /// EQ's Q).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<f64>,
+    /// The lowest it goes, in `unit`.
+    #[serde(default)]
+    pub lowest: f64,
+    /// The highest it goes, in `unit`.
+    #[serde(default)]
+    pub highest: f64,
+    /// What it is when it's never been set, in `unit`.
+    #[serde(default)]
+    pub default: f64,
+    /// `dB`, `Hz`, `%`, `ms`; `choice` or `switch`; nothing for a bare number.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// What it does, in a line. Nothing for a hosted plug-in's, which don't say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
+    /// A choice's names; empty otherwise, or when not asked for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<String>,
 }
 
@@ -59,14 +84,145 @@ impl ParameterListing {
             (Unit::Choice(names), true) => names.clone(),
             _ => Vec::new(),
         };
+        let plain = parameter.plain(value);
+        let shown = tidy(parameter.shown(plain));
         ParameterListing {
             index,
             id: parameter.id.clone(),
             name: parameter.name.clone(),
             value: text,
             normalized: value,
+            shown,
+            held: (!near(shown, plain)).then_some(plain),
+            lowest: tidy(parameter.shown(parameter.min)),
+            highest: tidy(parameter.shown(parameter.max)),
+            default: tidy(parameter.shown(parameter.default)),
+            unit: parameter.unit_text().into(),
+            about: parameter.about.as_ref().into(),
             choices,
         }
+    }
+
+    /// Whether it's at something other than its default.
+    #[must_use]
+    pub fn changed(&self) -> bool {
+        !near(self.shown, self.default)
+    }
+}
+
+/// The same to a part in a million: what a knob's taper loses on the way.
+fn near(a: f64, b: f64) -> bool {
+    let apart = if a > b { a - b } else { b - a };
+    let size = if b < 0.0 { -b } else { b };
+    apart <= 1e-6 * if size > 1.0 { size } else { 1.0 }
+}
+
+/// `value` without what arithmetic left at its end (0.7071067811865475 as
+/// 0.707107): six decimals.
+fn tidy(value: f64) -> f64 {
+    alloc::format!("{value:.6}").parse().unwrap_or(value)
+}
+
+/// What an effect of ours can be set to, in the song or not.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectDescription {
+    /// Its kind: what `effects.add_block` calls it (`fts:eq`).
+    pub effect: String,
+    pub settings: Vec<SettingDescription>,
+}
+
+/// One setting of an effect, or several numbered alike (an EQ's bands).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingDescription {
+    /// Its id: what it's set by. `gain_#` stands for `gain_1`, `gain_2`…
+    pub id: String,
+    /// The first and the last number `#` stands for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbered: Vec<String>,
+    pub name: String,
+    pub about: String,
+    /// `dB`, `Hz`, `%`, `ms`; `choice` or `switch`; nothing for a bare number.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// The lowest it goes, in `unit`.
+    pub lowest: f64,
+    /// The highest it goes, in `unit`.
+    pub highest: f64,
+    /// What it is until it's set, in `unit`; of several that differ, the
+    /// first's.
+    pub default: f64,
+    /// Those several don't all start there.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub defaults_differ: bool,
+    /// A choice's names, in order: a choice is set by name or by its place
+    /// here, from 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+impl EffectDescription {
+    /// The effect called `effect` whose parameters are `all`: those kept by
+    /// `filter`, the ones numbered alike once.
+    #[must_use]
+    pub fn of(effect: String, all: &[Parameter], filter: Option<&str>) -> EffectDescription {
+        let mut settings: Vec<SettingDescription> = Vec::new();
+        for parameter in all {
+            let id = match &parameter.id {
+                ParameterId::Name(id) => id.clone(),
+                ParameterId::Number(number) => alloc::format!("{number}"),
+            };
+            if !keeps(filter, &parameter.name) && !keeps(filter, &id) {
+                continue;
+            }
+            let one = SettingDescription::of(&id, parameter);
+            match settings.iter_mut().find(|other| other.stands_for(&one)) {
+                Some(other) => {
+                    other.defaults_differ |= !near(other.default, one.default);
+                    other.numbered.truncate(1);
+                    other.numbered.extend(one.numbered);
+                }
+                None => settings.push(one),
+            }
+        }
+        for one in &mut settings {
+            // One of its kind: by its own name.
+            if let [number] = one.numbered.as_slice() {
+                one.id = alloc::format!("{}_{number}", one.id.trim_end_matches("_#"));
+                one.numbered.clear();
+            }
+        }
+        EffectDescription { effect, settings }
+    }
+}
+
+impl SettingDescription {
+    fn of(id: &str, parameter: &Parameter) -> SettingDescription {
+        let pattern = parameters::unnumbered(id);
+        let stem = pattern.trim_end_matches("_#");
+        let number = id.strip_prefix(stem).and_then(|rest| rest.strip_prefix('_'));
+        SettingDescription {
+            numbered: number.map(Into::into).into_iter().collect(),
+            id: pattern,
+            name: parameter.name.clone(),
+            about: parameter.about.as_ref().into(),
+            unit: parameter.unit_text().into(),
+            lowest: tidy(parameter.shown(parameter.min)),
+            highest: tidy(parameter.shown(parameter.max)),
+            default: tidy(parameter.shown(parameter.default)),
+            defaults_differ: false,
+            choices: match &parameter.unit {
+                Unit::Choice(names) => names.clone(),
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    /// Whether `other` is another numbered like this one, going as far.
+    fn stands_for(&self, other: &SettingDescription) -> bool {
+        !other.numbered.is_empty()
+            && (&self.id, &self.about, &self.unit, &self.choices) == (&other.id, &other.about, &other.unit, &other.choices)
+            && near(self.lowest, other.lowest)
+            && near(self.highest, other.highest)
     }
 }
 
@@ -110,15 +266,35 @@ pub enum ReloadError {
 pub enum PluginQuery {
     /// FX_LIST: the effects on a track, in chain order.
     ListEffects { track: u64 },
-    /// FX_PARAMS: every parameter of the effect in `slot`, those whose
-    /// names contain `filter`, a choice's names when `choices`.
+    /// FX_PARAMS: the parameters of the effect in `slot`: what each is at,
+    /// how far it goes, its unit, its default and (one of ours) what it does.
+    /// Every number is in the unit its window shows.
     ListEffectParameters {
         slot: u64,
+        /// Only those whose name or id contains this.
         #[serde(default)]
         filter: Option<String>,
+        /// A choice's names too.
         #[serde(default)]
         choices: bool,
+        /// Only those not at their default: of a 24-band EQ, what was set.
+        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+        changed: bool,
     },
+    /// What an effect of ours can be set to, in the song or not: each
+    /// setting's id, what it does, its lowest, highest, unit, default and the
+    /// names of its choices. Settings numbered alike (an EQ's bands) are one
+    /// entry.
+    DescribeEffect {
+        /// Its kind: `eq`, `fts:comp`; `list_effect_kinds` has them all.
+        effect: String,
+        /// Only settings whose name or id contains this.
+        #[serde(default)]
+        filter: Option<String>,
+    },
+    /// The kinds of effect of our own, as `describe_effect` and
+    /// `effects.add_block` call them.
+    ListEffectKinds,
     /// FX_RELOAD: swap every instance of a rebuilt bundle, in place, for
     /// one of the new build, each keeping its state, place, switches and
     /// values, while the transport runs.
@@ -171,6 +347,44 @@ mod tests {
     }
 
     #[test]
+    fn a_parameter_is_listed_in_the_numbers_its_window_shows() {
+        let mix = Parameter::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0).with_about("How much.");
+        let listed = ParameterListing::of(3, &mix, Normalized::new(0.35), "35.0 %".to_string(), false);
+        assert_eq!((listed.shown, listed.held), (35.0, Some(0.35)));
+        assert_eq!((listed.lowest, listed.highest, listed.default), (0.0, 100.0, 100.0));
+        assert_eq!((listed.unit.as_str(), listed.about.as_str()), ("%", "How much."));
+        assert!(listed.changed());
+        let whole = ParameterListing::of(3, &mix, Normalized::new(1.0), "100.0 %".to_string(), false);
+        assert!(!whole.changed());
+        let gain = Parameter::new(0, "Gain", Unit::Decibels, -60.0, 12.0, 0.0);
+        assert_eq!(
+            ParameterListing::of(0, &gain, Normalized::new(0.5), String::new(), false).held,
+            None,
+            "held as it's shown"
+        );
+    }
+
+    #[test]
+    fn settings_numbered_alike_are_described_once() {
+        let hertz = |id: &str, default: f64| Parameter::new(id, "Freq", Unit::Hertz, 20.0, 20_000.0, default).with_about("Where.");
+        let all = vec![
+            hertz("freq_1", 100.0),
+            hertz("freq_2", 200.0),
+            hertz("freq_3", 300.0),
+            Parameter::choice("type_1", "Type", &["Bell", "Shelf"]),
+            Parameter::toggle("on", "On", true),
+        ];
+        let described = EffectDescription::of("fts:eq".to_string(), &all, None);
+        let ids: Vec<&str> = described.settings.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, ["freq_#", "type_1", "on"]);
+        assert_eq!(described.settings[0].numbered, ["1", "3"]);
+        assert!(described.settings[0].defaults_differ);
+        assert_eq!(described.settings[1].choices, ["Bell", "Shelf"]);
+        let only = EffectDescription::of("fts:eq".to_string(), &all, Some("TYPE"));
+        assert_eq!(only.settings.len(), 1);
+    }
+
+    #[test]
     fn a_filter_keeps_names_containing_it_in_any_case() {
         assert!(keeps(None, "Threshold"));
         assert!(keeps(Some("THRESH"), "Threshold"));
@@ -185,7 +399,8 @@ mod tests {
             PluginQuery::ListEffectParameters {
                 slot: 4,
                 filter: None,
-                choices: false
+                choices: false,
+                changed: false
             }
         );
         assert!(query_schema().as_value().to_string().contains("reload_plugin"));

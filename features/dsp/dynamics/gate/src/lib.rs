@@ -24,6 +24,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, ParameterId, Taper, Unit};
@@ -199,6 +201,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     alloc::vec![
         knob(&THRESHOLD, Unit::Decibels),
         knob(&REDUCTION, Unit::Decibels),

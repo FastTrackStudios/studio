@@ -126,7 +126,20 @@ fn the_places_it_reads_are_the_contracts() {
 }
 
 #[test]
+fn the_rate_reads_in_the_hertz_it_plays() {
+    let rate = &modulation::parameters()[modulation::position(id::RATE).unwrap()];
+    for knob in [0.0_f32, 0.2, 0.5, 0.81, 1.0] {
+        let plays = f64::from(modulation_dsp::profiles::rate_hz_from(knob));
+        let reads = rate.shown(f64::from(knob));
+        assert!((reads - plays).abs() <= 1e-4 * plays, "{knob}: reads {reads}, plays {plays}");
+    }
+}
+
+#[test]
 fn a_synced_rates_note_values_are_dsp_cores() {
+    for (note, name) in MusicalTime::ALL.iter().zip(parameters::NOTE_VALUES) {
+        assert_eq!(note.label(), name);
+    }
     assert_eq!(modulation::NOTE_VALUES as usize, MusicalTime::COUNT);
     assert_eq!(
         MusicalTime::from_index(modulation::DEFAULT_NOTE as usize),

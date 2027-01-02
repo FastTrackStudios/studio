@@ -227,7 +227,7 @@ impl Engine {
             Action::CompAnalysis(analysis) => self.analyse_comps(self.project.state(), analysis, &Stop::default()).map(Some),
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
-            Action::Edit(_) | Action::Arrange(_) => {
+            Action::Edit(_) | Action::Arrange(_) | Action::EffectSettings(_) => {
                 let worked = worked_out(
                     action,
                     || self.project.state(),
@@ -513,6 +513,7 @@ impl Engine {
                 });
             }
             actions::Action::Presets(preset) if preset.loads() => return self.preset_loaded(&project, preset),
+            actions::Action::EffectSettings(asked) => return self.settings_set(&project, asked),
             actions::Action::Edit(edit) => edit,
             other => {
                 return Err(actions::ActionError::NotServed {
