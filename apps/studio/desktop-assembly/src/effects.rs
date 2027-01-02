@@ -125,7 +125,7 @@ type Listed = Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>;
 // layout:allow(static) a memo of the built-ins' constant parameter lists, made once each, never changed
 static LISTED: std::sync::LazyLock<Listed> = std::sync::LazyLock::new(Mutex::default);
 
-fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
+pub(crate) fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
     Some(match name {
         "reverb" => reverb::parameters(),
         "delay" => delay::parameters(),

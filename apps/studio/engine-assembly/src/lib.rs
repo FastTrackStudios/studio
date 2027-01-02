@@ -1732,6 +1732,7 @@ impl Engine {
             | Action::ProjectHistoryRead(_)
             | Action::CompAnalysis(_)
             | Action::Edit(_)
+            | Action::EffectSettings(_)
             | Action::EditRead(_)
             | Action::Arrange(_)
             | Action::ArrangeRead(_)

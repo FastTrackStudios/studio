@@ -268,19 +268,26 @@ pub mod reverb {
     /// Every reverb engine's targets (the algorithm's own two are
     /// `extra_a` / `extra_b`; its algorithm file names them).
     pub const TARGETS: &[ParamSpec] = &[
-        ParamSpec::new("decay", "Decay", Unit::Percent, 0.0, 1.0, 0.5),
-        ParamSpec::new("size", "Size", Unit::Percent, 0.0, 1.0, 0.5),
-        ParamSpec::new("diffusion", "Diffusion", Unit::Percent, 0.0, 1.0, 0.7),
-        ParamSpec::new("damping", "Damping", Unit::Percent, 0.0, 1.0, 0.4),
-        ParamSpec::new("modulation", "Modulation", Unit::Percent, 0.0, 1.0, 0.2),
-        ParamSpec::new("tone", "Tone", Unit::Plain(2), -1.0, 1.0, 0.0),
-        ParamSpec::new("predelay", "Pre-delay", Unit::Ms, 0.0, 250.0, 10.0).skewed(0.5),
-        ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 0.25),
-        ParamSpec::new("width", "Width", Unit::Percent, 0.0, 1.0, 1.0),
-        ParamSpec::new("low_cut", "Low Cut", Unit::Hz, 20.0, 1000.0, 20.0).skewed(0.25),
-        ParamSpec::new("high_cut", "High Cut", Unit::Hz, 1000.0, 20_000.0, 20_000.0).skewed(0.25),
-        ParamSpec::new("extra_a", "Character A", Unit::Percent, 0.0, 1.0, 0.5),
-        ParamSpec::new("extra_b", "Character B", Unit::Percent, 0.0, 1.0, 0.5),
+        ParamSpec::new("decay", "Decay", Unit::Percent, 0.0, 1.0, 0.5).about("How long it rings, as a share of what the space can."),
+        ParamSpec::new("size", "Size", Unit::Percent, 0.0, 1.0, 0.5).about("How big the space is."),
+        ParamSpec::new("diffusion", "Diffusion", Unit::Percent, 0.0, 1.0, 0.7)
+            .about("How smooth the start is: low is single echoes, high is dense at once."),
+        ParamSpec::new("damping", "Damping", Unit::Percent, 0.0, 1.0, 0.4).about("How much faster the top dies away than the rest."),
+        ParamSpec::new("modulation", "Modulation", Unit::Percent, 0.0, 1.0, 0.2).about("How much the tail moves, against a metallic ring."),
+        ParamSpec::new("tone", "Tone", Unit::Plain(2), -1.0, 1.0, 0.0).about("Under 0 darker, over 0 brighter."),
+        ParamSpec::new("predelay", "Pre-delay", Unit::Ms, 0.0, 250.0, 10.0)
+            .skewed(0.5)
+            .about("Time before the reverb starts."),
+        ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 0.25).about("How much reverb against the untouched sound."),
+        ParamSpec::new("width", "Width", Unit::Percent, 0.0, 1.0, 1.0).about("Stereo width: 0 is mono."),
+        ParamSpec::new("low_cut", "Low Cut", Unit::Hz, 20.0, 1000.0, 20.0)
+            .skewed(0.25)
+            .about("Takes the low end out of the reverb. 20 Hz is open."),
+        ParamSpec::new("high_cut", "High Cut", Unit::Hz, 1000.0, 20_000.0, 20_000.0)
+            .skewed(0.25)
+            .about("Takes the top out of the reverb. 20 kHz is open."),
+        ParamSpec::new("extra_a", "Character A", Unit::Percent, 0.0, 1.0, 0.5).about("The space's own first trim."),
+        ParamSpec::new("extra_b", "Character B", Unit::Percent, 0.0, 1.0, 0.5).about("The space's own second trim."),
     ];
 
     #[expect(
@@ -521,15 +528,23 @@ pub mod delay {
     }
 
     pub const TARGETS: &[ParamSpec] = &[
-        ParamSpec::new("time", "Time", Unit::Ms, 1.0, 2000.0, 375.0).skewed(0.5),
-        ParamSpec::new("feedback", "Feedback", Unit::Percent, 0.0, 0.98, 0.35),
-        ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 0.25),
-        ParamSpec::new("high_cut", "High Cut", Unit::Hz, 1000.0, 20_000.0, 12_000.0).skewed(0.25),
-        ParamSpec::new("low_cut", "Low Cut", Unit::Hz, 20.0, 1000.0, 60.0).skewed(0.25),
-        ParamSpec::new("width", "Width", Unit::Percent, 0.0, 1.0, 1.0),
-        ParamSpec::new("drive", "Drive", Unit::Percent, 0.0, 1.0, 0.2),
-        ParamSpec::new("wow", "Wow", Unit::Percent, 0.0, 1.0, 0.1),
-        ParamSpec::new("flutter", "Flutter", Unit::Percent, 0.0, 1.0, 0.1),
+        ParamSpec::new("time", "Time", Unit::Ms, 1.0, 2000.0, 375.0)
+            .skewed(0.5)
+            .about("Time between the repeats."),
+        ParamSpec::new("feedback", "Feedback", Unit::Percent, 0.0, 0.98, 0.35)
+            .about("How much of each repeat comes back again: 0 is one repeat."),
+        ParamSpec::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 0.25).about("How much of the repeats against the untouched sound."),
+        ParamSpec::new("high_cut", "High Cut", Unit::Hz, 1000.0, 20_000.0, 12_000.0)
+            .skewed(0.25)
+            .about("Takes the top out of the repeats."),
+        ParamSpec::new("low_cut", "Low Cut", Unit::Hz, 20.0, 1000.0, 60.0)
+            .skewed(0.25)
+            .about("Takes the low end out of the repeats."),
+        ParamSpec::new("width", "Width", Unit::Percent, 0.0, 1.0, 1.0).about("Stereo width of the repeats: 0 is mono."),
+        ParamSpec::new("drive", "Drive", Unit::Percent, 0.0, 1.0, 0.2).about("How much the repeats are overdriven."),
+        ParamSpec::new("wow", "Wow", Unit::Percent, 0.0, 1.0, 0.1).about("Slow wandering of the repeats' pitch, as a worn tape has."),
+        ParamSpec::new("flutter", "Flutter", Unit::Percent, 0.0, 1.0, 0.1)
+            .about("Fast wavering of the repeats' pitch, as a worn tape has."),
     ];
 
     pub struct DelayEngine {

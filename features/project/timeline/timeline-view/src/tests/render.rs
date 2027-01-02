@@ -635,6 +635,47 @@ fn theme_edge_margin_trims_on_the_visible_grid_after_zoom_and_scroll() {
     assert!((new_x - x - 240.).abs() < 1.);
 }
 
+/// A finger down on the selected clip 11, still for `still` ms, then drawn
+/// 120 px along: whether the clip moved.
+fn drawn_along(edited: bool, still: u64) -> bool {
+    let mut fixture = view_fixtures::song();
+    fixture.project = project();
+    let track = fixture.project.items.get(ItemId(11)).unwrap().track;
+    let mut kit = editing::EditGroup::new(editing::EditGroupId(1), "Drums", editing::Preset::plain());
+    kit.tracks = vec![editing::GroupTrack {
+        lanes: edited.then_some(editing::EditLanes {
+            source: comping::LaneId(1),
+            edit: comping::LaneId(2),
+        }),
+        ..editing::GroupTrack::new(track, [])
+    }];
+    fixture.project.editing = editing::Editing::from_groups([kit]);
+    fixture.timeline.view.zoom = 70.;
+    fixture.timeline.presence.items = vec![ItemId(11)];
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    let (x, y, w, h) = view.anchor("item:11").unwrap();
+    let (x, y) = (x + w / 2., y + h / 2.);
+    let was = view.project().items.get(ItemId(11)).unwrap().position;
+    view.finger_down(1, (x, y)).wait(still);
+    for step in 1..=6 {
+        view.finger_moved(1, (x + 20. * step as f32, y));
+    }
+    view.finger_up(1);
+    view.settle();
+    view.project().items.get(ItemId(11)).unwrap().position != was
+}
+
+/// A scroll begun slowly took the whole kit with it: an edited kit's clips
+/// are held only after as long a rest as opens the menu.
+#[test]
+fn a_slow_scroll_over_an_edited_kit_moves_no_clip() {
+    use timeline_view_model::fingers::{HOLD_MS, REST_MS};
+    let slow = HOLD_MS as u64 + 60;
+    assert!(drawn_along(false, slow), "any other clip is held that soon");
+    assert!(!drawn_along(true, slow));
+    assert!(drawn_along(true, REST_MS as u64 + 60), "and a kit's is after a rest");
+}
+
 #[test]
 fn edit_lock_inspector_applies_to_the_selection_in_one_step() {
     let mut fixture = view_fixtures::song();

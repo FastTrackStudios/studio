@@ -39,13 +39,16 @@ pub const AP0_HZ: usize = 6;
 pub const MAX_SHIFT: usize = 4800;
 
 pub static PARAMS: [ParamSpec; 7] = [
-    ParamSpec::new("delay_samples", "Delay", Unit::Plain(0), -4800.0, 4800.0, 0.0),
-    ParamSpec::new("invert", "Invert", Unit::Toggle, 0.0, 1.0, 0.0),
-    ParamSpec::new("allpass.0.hz", "All-Pass 1", Unit::Hz, 0.0, 20000.0, 0.0),
-    ParamSpec::new("allpass.0.q", "All-Pass 1 Q", Unit::Plain(2), 0.1, 10.0, 0.707),
-    ParamSpec::new("allpass.1.hz", "All-Pass 2", Unit::Hz, 0.0, 20000.0, 0.0),
-    ParamSpec::new("allpass.1.q", "All-Pass 2 Q", Unit::Plain(2), 0.1, 10.0, 0.707),
-    ParamSpec::new("allpass.first.hz", "All-Pass (1st order)", Unit::Hz, 0.0, 20000.0, 0.0),
+    ParamSpec::new("delay_samples", "Delay", Unit::Plain(0), -4800.0, 4800.0, 0.0)
+        .about("How much later the sound plays, in samples; under 0 earlier."),
+    ParamSpec::new("invert", "Invert", Unit::Toggle, 0.0, 1.0, 0.0).about("Turns the sound upside down."),
+    ParamSpec::new("allpass.0.hz", "All-Pass 1", Unit::Hz, 0.0, 20000.0, 0.0)
+        .about("Turns the phase around this frequency, leaving the level. 0 is off."),
+    ParamSpec::new("allpass.0.q", "All-Pass 1 Q", Unit::Plain(2), 0.1, 10.0, 0.707).about("How narrow that turn is."),
+    ParamSpec::new("allpass.1.hz", "All-Pass 2", Unit::Hz, 0.0, 20000.0, 0.0).about("Turns the phase around a second frequency. 0 is off."),
+    ParamSpec::new("allpass.1.q", "All-Pass 2 Q", Unit::Plain(2), 0.1, 10.0, 0.707).about("How narrow the second turn is."),
+    ParamSpec::new("allpass.first.hz", "All-Pass (1st order)", Unit::Hz, 0.0, 20000.0, 0.0)
+        .about("Turns the phase gently from this frequency up. 0 is off."),
 ];
 
 /// One all-pass section: second order (an RBJ all-pass biquad) or first

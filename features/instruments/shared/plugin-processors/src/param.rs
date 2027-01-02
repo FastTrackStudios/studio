@@ -53,6 +53,9 @@ pub struct ParamSpec {
     pub max: f32,
     pub default: f32,
     pub taper: Taper,
+    /// What it does, in a line (`parameters::Parameter::about`); empty where
+    /// an algorithm's file says nothing of its own control.
+    pub about: &'static str,
 }
 
 impl ParamSpec {
@@ -66,7 +69,15 @@ impl ParamSpec {
             max,
             default,
             taper: Taper::Linear,
+            about: "",
         }
+    }
+
+    /// With what it does, in a line.
+    #[must_use]
+    pub const fn about(mut self, about: &'static str) -> Self {
+        self.about = about;
+        self
     }
 
     /// This parameter on a skewed taper (see [`Taper::Skewed`]).

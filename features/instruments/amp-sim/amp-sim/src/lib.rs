@@ -80,7 +80,7 @@ pub mod cab {
     /// Its parameters: the level after the cabinet.
     #[must_use]
     pub fn parameters() -> Vec<Parameter> {
-        alloc::vec![Parameter::new(id::LEVEL, "Level", Unit::Decibels, -24.0, 24.0, 0.0)]
+        alloc::vec![Parameter::new(id::LEVEL, "Level", Unit::Decibels, -24.0, 24.0, 0.0).with_about("Level after the cabinet.")]
     }
 }
 

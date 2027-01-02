@@ -269,6 +269,15 @@ pub fn an_outcome_applies_to_its_document<E: Editor>(new: impl Fn() -> E) {
         },
         EditRequest::RenewIds { group: GROUP },
         EditRequest::MarkKinds { group: GROUP },
+        EditRequest::LockInPlace {
+            group: GROUP,
+            locked: true,
+        },
+        EditRequest::PutBack {
+            group: GROUP,
+            span: None,
+            by_ms: None,
+        },
     ];
     for request in requests {
         let outcome = editor

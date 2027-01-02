@@ -19,6 +19,7 @@
 
 extern crate alloc;
 
+mod about;
 pub mod hardware;
 mod models;
 pub mod profiles;
@@ -27,7 +28,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use parameters::{Parameter, ParameterId, Taper, Unit};
+use parameters::{Parameter, ParameterId, Reading, Taper, Unit};
 
 pub use self::models::{MODELS, Model, model_index};
 
@@ -326,7 +327,9 @@ fn band(band: usize) -> [Parameter; BAND_PARAMETERS] {
                 40.0 * Q_SCALE,
                 1.0,
             )
-            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 })
+            // Read as the Q it is, held as songs always held it.
+            .with_reading(Reading::Times(1.0 / Q_SCALE)),
         ),
         at(
             id::BAND_SLOPE,
@@ -379,6 +382,11 @@ fn band(band: usize) -> [Parameter; BAND_PARAMETERS] {
 /// on/off switches (0 to 1 floats there) are toggles here.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     use hardware::{
         API_HIGH_LABELS, API_LOW_LABELS, API_MID_LABELS, NEVE_HPF_LABELS, NEVE_LOW_LABELS, NEVE_MID_LABELS, PULTEC_HIGH_ATTEN_LABELS,
         PULTEC_HIGH_BOOST_LABELS, PULTEC_LOW_LABELS,

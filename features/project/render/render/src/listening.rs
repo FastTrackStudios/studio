@@ -301,6 +301,13 @@ pub struct HowRendered {
     /// Seconds of song per second of rendering.
     pub realtime_factor: f64,
     pub ms: f64,
+    /// How many times a copy of the song was played for it: one for any
+    /// number of points heard together, one for each heard alone.
+    #[serde(default)]
+    pub passes: u32,
+    /// Why points asked for together were each rendered alone, when they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<String>,
 }
 
 /// LISTEN: render only what feeds each point (the track, what's inside it
@@ -763,7 +770,12 @@ pub fn section_contents(levels: &[SectionLevel]) -> Vec<SectionContent> {
 }
 
 /// LISTEN_RENDER: the audio at each point, rendered as a listen renders it,
-/// each to a file of its own in [`LISTEN_FORMAT`].
+/// each to a file of its own in [`LISTEN_FORMAT`]: 48 kHz, 32-bit float,
+/// stereo WAV. All in one pass that plays only the tracks heard in a point,
+/// so several points take about as long as one; with `master` the whole song
+/// plays, which takes longer. `span` is in seconds. Each file's `rendered`
+/// says how many passes it took, why more than one, and the time in
+/// milliseconds for the whole request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderPoints {
     pub points: Vec<Point>,
@@ -796,6 +808,9 @@ pub struct PointFile {
     pub path: String,
     pub loudness: Loudness,
     pub latency: u32,
+    /// How the files of this request were rendered: the same in each.
+    #[serde(default)]
+    pub rendered: HowRendered,
 }
 
 /// MIX_RENDER: a [`RenderRequest`], rendered as a measure renders.
@@ -1088,6 +1103,12 @@ pub enum ListenAction {
     Listen(Listen),
     /// Compare a proposed mix on an offline copy.
     Compare(Compare),
+    /// Two of the song, an export and any sound file, lined up in time and at
+    /// the same loudness: what differs in words first, then loudness, tone in
+    /// thirds of an octave, width, mono and punch (how far the hits stand
+    /// out), overall and in each section. For judging by: it changes nothing.
+    /// The song is rendered whole, so it takes as long as an export.
+    CompareSounds(crate::CompareSounds),
     /// LISTEN_HITS.
     ListenHits(ListenHits),
     /// LISTEN_ALIGN, without `apply`.
@@ -1220,6 +1241,7 @@ impl ListenAction {
                 _ => Ok(()),
             },
             ListenAction::Listen(listen) => listen.check(),
+            ListenAction::CompareSounds(compare) => compare.check(),
             ListenAction::ListenHits(hits) => hits.check(),
             ListenAction::AlignMics(align) => align.check(),
             ListenAction::MeasureMix(measure) => measure.check(),
@@ -1270,6 +1292,10 @@ pub enum ListenError {
     NoBlock,
     #[error("there's no track {}", track.0)]
     NoSuchTrack { track: TrackId },
+    #[error("two sounds are compared: the song and a file, or two files")]
+    SameSound,
+    #[error("a sound file needs its path")]
+    NoFile,
     #[error("a piece needs its hits")]
     NoHits,
     #[error("{at} isn't a time")]
@@ -1318,6 +1344,9 @@ pub trait Listening {
     fn listen(&self, request: Listen) -> Result<Heard, ListenError>;
 
     fn listen_hits(&self, request: ListenHits) -> Result<HitsHeard, ListenError>;
+
+    /// [`ListenAction::CompareSounds`].
+    fn compare_sounds(&self, request: crate::CompareSounds) -> Result<crate::SoundsCompared, ListenError>;
 
     fn align_mics(&self, request: AlignMics) -> Result<Alignment, ListenError>;
 

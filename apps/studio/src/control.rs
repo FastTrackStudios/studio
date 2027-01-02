@@ -1047,6 +1047,7 @@ fn runs_apart(action: &actions::Action) -> bool {
             | Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
             | Action::GainStaging(_)
             | Action::Edit(_)
+            | Action::EffectSettings(_)
             | Action::EditRead(_)
             | Action::Arrange(_)
             | Action::ArrangeRead(_)
@@ -1131,6 +1132,7 @@ impl Host {
             let edits = matches!(
                 request.action,
                 actions::Action::Edit(_)
+                    | actions::Action::EffectSettings(_)
                     | actions::Action::Arrange(_)
                     | actions::Action::GainStaging(_)
                     | actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })

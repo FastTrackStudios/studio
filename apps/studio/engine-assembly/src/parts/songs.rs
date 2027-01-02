@@ -278,6 +278,7 @@ fn run_document(
         Action::Transport(_)
         | Action::Recording(_)
         | Action::Edit(_)
+        | Action::EffectSettings(_)
         | Action::EditRead(_)
         | Action::Arrange(_)
         | Action::ArrangeRead(_)

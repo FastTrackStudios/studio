@@ -60,6 +60,7 @@ fn last_step(screen: &Screen, by: By, words: &str) {
         words: words.to_owned(),
         at: 0,
         undone: false,
+        slid: false,
     };
     steps.set(Shown { lines: vec![line], now: 0 });
 }

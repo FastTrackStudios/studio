@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use audio_item::AudioItem;
 use editing::render::{Joins, Piece, TrackLanes, Warp};
+use editing::standing::PLACED;
 use item::{Fade, Item, ItemAction, ItemId};
 
 use crate::{
@@ -637,9 +638,10 @@ fn continues(held: &Item, new: &Item, at: f64) -> bool {
 
 /// Whether two items sound the same, wherever and whatever they play.
 fn alike(a: &Item, b: &Item) -> bool {
-    // What it keeps in phase with is worked out from its place.
+    // What it keeps in phase with is worked out from its place, and where
+    // an edit put it is no part of how it sounds.
     fn own(item: &Item) -> impl Iterator<Item = (&String, &item::KindValue)> {
-        item.data.iter().filter(|(name, _)| !name.starts_with("guide"))
+        item.data.iter().filter(|(name, _)| !name.starts_with("guide") && *name != PLACED)
     }
     // A drawn piece may preserve pitch just to compensate for its rate.
     // Compare both at the same rate before deciding this was a hand cut.
@@ -926,6 +928,9 @@ fn same(was: &Item, now: &Item) -> bool {
     let mut like = now.clone();
     (like.id, like.position, like.length, like.offset, like.rate) = (was.id, was.position, was.length, was.offset, was.rate);
     (like.fade_in.seconds, like.fade_out.seconds) = (was.fade_in.seconds, was.fade_out.seconds);
+    // Said of what is laid down, once this has answered.
+    like.data.remove(PLACED);
+    like.data.extend(was.data.get(PLACED).map(|at| (PLACED.to_owned(), at.clone())));
     like == *was
 }
 

@@ -19,6 +19,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Taper, Unit};
@@ -144,6 +146,11 @@ fn seconds(id: &str, name: &str, default: f64) -> Parameter {
 /// here is its number on an effect slot and in the oscillator.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let waves: Vec<&str> = Wave::ALL.iter().map(|w| w.name()).collect();
     alloc::vec![
         seconds(id::AMP_ATTACK, "Amp Attack", default::AMP_ATTACK_S),

@@ -216,9 +216,81 @@ fn clips_say_what_was_done_to_them() {
         track: KICK,
         position: 9.0,
     };
-    assert_eq!(words(&song, &[moved.into()]), "Kick: 1 clip moved");
+    assert_eq!(words(&song, &[moved.into()]), "Kick: 1 clip moved 9 s later");
     let gone = [1, 2].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into());
     assert_eq!(words(&song, &gone), "Kick: 2 clips deleted");
+}
+
+/// A kit of two mics cut into `clips` each, on its edit lanes.
+fn kit(clips: u64) -> ProjectState {
+    let lanes = editing::EditLanes {
+        source: LaneId(1),
+        edit: LaneId(2),
+    };
+    let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Drums", editing::Preset::plain());
+    group.tracks = [KICK, SNARE]
+        .map(|track| editing::GroupTrack {
+            lanes: Some(lanes),
+            ..editing::GroupTrack::new(track, [])
+        })
+        .to_vec();
+    let clip = |track: TrackId, n: u64| Item {
+        lane: Some(lanes.edit),
+        ..Item::new(ItemId(track.0 * 100 + n), track, "audio", 1.0 + n as f64, 1.0)
+    };
+    let clips = [KICK, SNARE].into_iter().flat_map(|track| (0..clips).map(move |n| clip(track, n)));
+    let song = ProjectState::from_parts([(KICK, "Kick"), (SNARE, "Snare")].map(|(id, name)| Track::new(id, name)), []);
+    let made = [KICK, SNARE].into_iter().flat_map(|track| {
+        [(1, "Recorded"), (2, "Edit")].map(|(id, name)| {
+            ProjectAction::from(LaneAction {
+                owner: LaneOwner::Track(track),
+                action: CompingAction::AddLane {
+                    lane: Lane::new(LaneId(id), name),
+                    at: None,
+                },
+            })
+        })
+    });
+    let made: Vec<_> = made.chain(clips.map(|item| ItemAction::AddItem { item }.into())).collect();
+    let mut song = song.apply_all(&made).expect("the kit");
+    song.editing = editing::Editing::from_groups([group]);
+    song
+}
+
+/// The clips of `tracks` moved `by` seconds, all but the first `but`.
+fn slid(song: &ProjectState, tracks: &[TrackId], but: usize, by: f64) -> crate::Said {
+    let moves = tracks.iter().flat_map(|track| song.items.on(*track).skip(but)).map(|item| {
+        ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position: item.position + by,
+        }
+        .into()
+    });
+    let moves: Vec<ProjectAction> = moves.collect();
+    said(song, &song.apply_all(&moves).expect("the step")).expect("words")
+}
+
+#[test]
+fn a_whole_kit_that_moved_says_so_by_its_name_and_how_far() {
+    let song = kit(3);
+    let all = slid(&song, &[KICK, SNARE], 0, -0.262);
+    assert_eq!((all.words.as_str(), all.slid), ("Drums: 6 clips moved 262 ms earlier", true));
+    // One mic of it, or one slice on every mic, is an edit like any other.
+    let one = slid(&song, &[SNARE], 0, 0.0025);
+    assert_eq!((one.words.as_str(), one.slid), ("Snare: 3 clips moved 2.5 ms later", false));
+    let slice = slid(&song, &[KICK, SNARE], 2, 0.02);
+    assert_eq!((slice.words.as_str(), slice.slid), ("Drums: 2 clips moved 20 ms later", false));
+    assert!(!slid(&kit(1), &[KICK, SNARE], 0, 0.02).slid, "a kit that is one slice");
+}
+
+#[test]
+fn many_clips_moved_a_little_are_told_from_an_arrangement_moved() {
+    let song = kit(12);
+    let some = slid(&song, &[KICK], 2, 0.03);
+    assert_eq!((some.words.as_str(), some.slid), ("Kick: 10 clips moved 30 ms later", true));
+    assert!(!slid(&song, &[KICK], 2, 8.0).slid, "eight seconds on is meant");
+    assert!(!slid(&song, &[KICK], 6, 0.03).slid, "six are few");
 }
 
 /// A clip written again just as it was isn't named beside what was done.

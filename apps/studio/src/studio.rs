@@ -269,9 +269,10 @@ impl Apart {
     fn run_steps(&self, action: Action) -> Result<Stepped, Refusal> {
         self.still_open()?;
         match action {
-            Action::Edit(_) | Action::Arrange(_) | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }) => {
-                self.work_out(std::slice::from_ref(&action))
-            }
+            Action::Edit(_)
+            | Action::Arrange(_)
+            | Action::EffectSettings(_)
+            | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { again: false, .. }) => self.work_out(std::slice::from_ref(&action)),
             Action::GainStaging(gain_staging::GainStagingAction::MatchLoudness(mut asked)) => {
                 // Only measure on the engine. The same check as the staging
                 // panel skips controls moved while it was listening.
@@ -1389,7 +1390,7 @@ impl Studio {
     }
 
     /// Whoever is here whose copy writes as `peer`.
-    fn name_of(&self, peer: u64) -> Option<String> {
+    pub(crate) fn name_of(&self, peer: u64) -> Option<String> {
         let session = self.host.session();
         let device = session.devices().iter().find(|device| device.author.peer() == peer)?;
         Some(session.person(device.author.person)?.name.clone())

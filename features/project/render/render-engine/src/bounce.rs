@@ -53,6 +53,10 @@ pub struct Loaded {
     pub missing: Vec<String>,
     /// Those of a name several of its tracks have ([`render::Buses::shared`]).
     pub shared: Vec<String>,
+    /// The step of its history it's as, and whether it was edited since
+    /// ([`BouncedSong::revision`]).
+    pub revision: Option<u64>,
+    pub edited_since: bool,
 }
 
 #[derive(Default)]
@@ -249,6 +253,8 @@ impl Run {
                 self.tell(|report| {
                     report.songs[n].missing.clone_from(&loaded.missing);
                     report.songs[n].shared.clone_from(&loaded.shared);
+                    report.songs[n].revision = loaded.revision;
+                    report.songs[n].edited_since = loaded.edited_since;
                 });
                 self.song(&loaded, request, folder, &name)
             });
@@ -413,7 +419,7 @@ impl Run {
         let stem = |n: usize| parts.join(format!("{n}.wav"));
         let master = parts.join("mix.wav");
         if !points.is_empty()
-            && let Ok(mut playing) = mix.start_tapped(&points, from.min(0.), upto, files::TAPPED_CHUNK)
+            && let Ok(mut playing) = mix.start_tapped(&points, true, from.min(0.), upto, files::TAPPED_CHUNK)
         {
             files::advance_to(&mut *playing, from, rate, || self.advance(0.))?;
             let paths: Vec<PathBuf> = std::iter::once(master).chain((0..points.len()).map(stem)).collect();

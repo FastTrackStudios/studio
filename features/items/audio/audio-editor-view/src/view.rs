@@ -915,6 +915,23 @@ pub fn AudioEditor(
         let group = opened.peek().as_ref().and_then(|shown| shown.group)?;
         Some((spot, group))
     };
+    // An edited kit not locked yet.
+    let can_lock = use_memo(move || {
+        let project = project.read();
+        let Some(group) = kit().and_then(|id| project.editing.group(id)) else {
+            return false;
+        };
+        let is_open = |id| project.tracks.get(id).is_some_and(|track| !track.edit_locked);
+        group.tracks.iter().any(|track| track.lanes.is_some()) && group.tracks.iter().any(|track| is_open(track.track))
+    });
+    let lock = use_callback(move |()| {
+        if let Some(group) = kit() {
+            send.call(Edit::Engine(vec![Ask::Edit(editing::EditRequest::LockInPlace {
+                group,
+                locked: true,
+            })]));
+        }
+    });
     let accept = use_callback(move |()| {
         let Some((spot, id)) = heard_place() else { return };
         let actions = project
@@ -1621,6 +1638,7 @@ pub fn AudioEditor(
                         onaccept: move |()| accept.call(()),
                         onback: move |()| put_back.call(()),
                         onother: move |()| other_line.call(()),
+                        onlock: can_lock().then(|| EventHandler::new(move |()| lock.call(()))),
                     }
                 }
             }
@@ -1634,6 +1652,7 @@ pub fn AudioEditor(
                     onstep: move |forward: bool| step.call(forward),
                     onaccept: move |()| accept.call(()),
                     onback: move |()| put_back.call(()),
+                    onlock: can_lock().then(|| EventHandler::new(move |()| lock.call(()))),
                 }
             }
             if let Some(Opened { at: (x, y), rows }) = menu() {

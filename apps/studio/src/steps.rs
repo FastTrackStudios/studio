@@ -88,6 +88,9 @@ pub struct Line {
     pub at: i64,
     /// Taken back: a Redo brings it again.
     pub undone: bool,
+    /// It moved a whole edited kit, or many clips a little, and nobody asked
+    /// for that by name: said with an Undo while it's fresh ([`Shown::slid`]).
+    pub slid: bool,
 }
 
 /// A step made and not described yet.
@@ -211,6 +214,7 @@ impl Steps {
                 .or_else(|| step_words::said(&unsaid?.0, now));
             let kind = said.as_ref().map_or_else(Default::default, |said| said.kind);
             let track = said.as_ref().and_then(|said| said.track).map(|track| track.0);
+            let slid = said.as_ref().is_some_and(|said| said.slid);
             let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
             for Made {
                 by,
@@ -226,6 +230,7 @@ impl Steps {
                             Way::Back(recall) => step_words::went_back(now, recall),
                             _ => None,
                         };
+                        let slid = slid && back.is_none() && called.is_none();
                         let words = back.or(called).unwrap_or_else(|| words.clone());
                         self.push(Line {
                             by,
@@ -233,6 +238,7 @@ impl Steps {
                             words: words.clone(),
                             at,
                             undone: false,
+                            slid,
                         });
                         (words, kind)
                     }
@@ -308,6 +314,12 @@ impl Shown {
     pub(crate) fn last(&self) -> Option<&Line> {
         self.lines.iter().rev().find(|line| !line.undone)
     }
+
+    /// The step the song is at, when it's one easily made unseen and it was
+    /// just made.
+    pub(crate) fn slid(&self) -> Option<&Line> {
+        self.last().filter(|line| line.slid && self.now - line.at < FRESH)
+    }
 }
 
 /// Everyone's steps, read while they're looked at.
@@ -318,6 +330,8 @@ pub struct Everyones {
     /// The song they were read of.
     pub at: Option<sync::Version>,
     pub steps: Vec<project::SharedStep>,
+    /// Who made each that isn't this window's, where that's known.
+    pub who: std::collections::BTreeMap<u64, String>,
     /// The one asked about: some of it was changed again since.
     pub partly: Option<project::StepId>,
 }
@@ -396,6 +410,9 @@ pub(crate) fn LastStep() -> Element {
             }
         };
     };
+    if shown.slid().is_some() {
+        return rsx! { crate::in_place::JustMoved {} };
+    }
     let agents = last.by == By::Agent && shown.now - last.at < FRESH;
     let tone = if agents { look.chrome.accent } else { look.chrome.text_dim };
     let undo = screen.clone();
@@ -471,6 +488,7 @@ pub(crate) fn List() -> Element {
                     }
                 }
                 Agents {}
+                crate::in_place::Kits {}
                 crate::guided::Strip {}
                 if all_of_us {
                     EveryonesList { now: shown.now }
@@ -555,7 +573,8 @@ fn EveryonesList(now: i64) -> Element {
     let screen: Screen = use_context();
     let chrome = theme::current::use_look().chrome;
     let everyones = screen.status.everyones;
-    let Everyones { steps, partly, .. } = everyones();
+    let Everyones { steps, partly, who, .. } = everyones();
+    let names = if who.is_empty() { 44 } else { 92 };
     rsx! {
         div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
             for (index, step) in steps.into_iter().enumerate() {
@@ -564,8 +583,8 @@ fn EveryonesList(now: i64) -> Element {
                     "data-testid": "everyones-step-{index}",
                     style: "flex:none; display:flex; align-items:center; gap:10px; padding:0 0 0 12px;",
                     span {
-                        style: "flex:0 0 44px; font-size:12px; color:{chrome.text_dim.css()};",
-                        if step.yours { "You" } else { "Other" }
+                        style: "flex:0 0 {names}px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:{chrome.text_dim.css()};",
+                        if step.yours { "You" } else { {who.get(&step.step.author).cloned().unwrap_or_else(|| "Other".to_owned())} }
                     }
                     span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{step.label}",
                         if partly == Some(step.step) { "Partly changed since. That stays" } else { "{step.label}" }
@@ -627,6 +646,47 @@ mod tests {
         let song = ProjectState::from_parts([Track::new(TrackId(1), "Snare")], []);
         let id = mixer::StripId::Track(TrackId(1));
         song.apply(&mixer::MixerAction::SetVolume { id, gain }.into()).expect("a level")
+    }
+
+    /// A song with one edited track of twelve clips, `by` seconds on.
+    fn kit(by: f64) -> ProjectState {
+        let clip = |n: u64| item::Item::new(item::ItemId(n), TrackId(1), "audio", n as f64 + by, 1.0);
+        ProjectState::from_parts([Track::new(TrackId(1), "Snare")], (0..12).map(clip))
+    }
+
+    #[test]
+    fn many_clips_slid_are_said_while_it_is_fresh_and_not_when_asked_for() {
+        let mut steps = Steps::default();
+        let song = kit(1.0);
+        let slide = |song: &ProjectState, by: f64| {
+            let moves = song.items.all().iter().map(|item| {
+                item::ItemAction::MoveItem {
+                    id: item.id,
+                    track: item.track,
+                    position: item.position + by,
+                }
+                .into()
+            });
+            song.apply_all(&moves.collect::<Vec<_>>()).expect("moved")
+        };
+        steps.read(&song, 0);
+        let moved = slide(&song, -0.262);
+        steps.made(By::You, Way::New, 1);
+        let told = steps.read(&moved, 1);
+        assert_eq!(told[0].words, "Snare: 12 clips moved 262 ms earlier", "the history says how far");
+        let shown = |steps: &Steps, now| Shown {
+            lines: steps.lines().to_vec(),
+            now,
+        };
+        assert!(shown(&steps, 10).slid().is_some());
+        assert!(shown(&steps, 1 + FRESH).slid().is_none(), "it goes by itself");
+        steps.made(By::You, Way::Undo, 2);
+        steps.read(&song, 2);
+        assert!(shown(&steps, 10).slid().is_none(), "taken back");
+        steps.made(By::You, Way::New, 3);
+        steps.last_is_called("Quantize, Drums".into());
+        steps.read(&moved, 3);
+        assert!(shown(&steps, 10).slid().is_none(), "asked for by name");
     }
 
     fn read(steps: &Steps) -> Vec<(By, &str, bool)> {
@@ -738,6 +798,7 @@ mod tests {
             words: String::new(),
             at: 0,
             undone,
+            slid: false,
         };
         let lines = [line(false), line(false), line(false), line(true)];
         assert_eq!(steps_to(&lines, Some(2)), 0, "it is there");

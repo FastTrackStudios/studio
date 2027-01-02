@@ -76,3 +76,51 @@ fn every_name_is_one_this_makes() {
         Err(Unmade::NoSuchBuiltIn { .. })
     ));
 }
+
+/// Every setting of every effect says what it does, and is one a person can
+/// read and set: what `plugin.describe_effect` and the listings answer. A new
+/// effect, or a new setting, without its line fails here.
+#[test]
+fn every_setting_of_every_effect_is_described() {
+    let effects = StudioEffects::<false>::default();
+    let mut wrong: Vec<String> = Vec::new();
+    let mut look = |effect: &str, parameter: &parameters::Parameter| {
+        let id = &parameter.id;
+        if let Err(why) = parameter.check() {
+            wrong.push(format!("{effect} {id:?}: {why}"));
+        }
+        if parameter.about.is_empty() || parameter.about.contains('\n') {
+            wrong.push(format!("{effect} {id:?}: no line says what it does"));
+        }
+        if parameter.parse(&parameter.text(parameter.default)).is_err() {
+            wrong.push(format!("{effect} {id:?}: {:?} isn't read back", parameter.text(parameter.default)));
+        }
+        let back = parameter.held(parameter.shown(parameter.default));
+        if (back - parameter.default).abs() > 1e-6 * parameter.default.abs().max(1.0) {
+            wrong.push(format!("{effect} {id:?}: {} shown and held is {back}", parameter.default));
+        }
+    };
+    for name in effects.names() {
+        for parameter in effects.parameters(name).expect("named, so listed").iter() {
+            look(name, parameter);
+        }
+    }
+    for name in effects.chain_names() {
+        let listed = effects.chain_listed(&signal::Chain::serial("1", vec![signal::Block::signal("1", name)]));
+        assert!(!listed.is_empty(), "{name} lists nothing");
+        for chained in listed {
+            look(&format!("{name} in a chain"), &chained.parameter);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The EQ's Q is read as the Q it is, and held √2 times it, as every saved
+/// song has it.
+#[test]
+fn the_eqs_q_reads_true_and_is_held_as_it_was() {
+    let eq = StudioEffects::<false>::default().parameters("eq").unwrap();
+    let q = eq.iter().find(|has| has.id == parameters::ParameterId::name("q_1")).unwrap();
+    assert_eq!((q.default, q.text(1.0).as_str()), (1.0, "0.71"));
+    assert!((q.parse("2").unwrap() - 2.0 * std::f64::consts::SQRT_2).abs() < 1e-12);
+}

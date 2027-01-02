@@ -11,6 +11,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::{format, vec::Vec};
 
 use parameters::{Parameter, Unit};
@@ -110,6 +112,11 @@ impl NoteEffect {
     /// Its parameters: one's place here is its number on an effect slot.
     #[must_use]
     pub fn parameters(self) -> Vec<Parameter> {
+        ::parameters::described(self.listed(), |id| about::about(self, id))
+    }
+
+    /// [`parameters`](Self::parameters), before what each does is said.
+    fn listed(self) -> Vec<Parameter> {
         match self {
             NoteEffect::Transpose => alloc::vec![whole("semitones", "Semitones", -48, 48, 0)],
             NoteEffect::Velocity => alloc::vec![

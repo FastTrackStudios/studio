@@ -226,6 +226,7 @@ contracts! {
     Streaming: "streaming.read_streams";
     VideoCapture: "read.get_project";
     PluginQuery: "plugin_query.list_effects";
+    EffectSettings: "plugin_query.list_effect_parameters" "plugin_query.list_effects" "plugin_query.describe_effect";
     Workspace: ;
     Dock: ;
     Windows: ;
@@ -313,6 +314,10 @@ reasons! {
         NotFound: NoReference NoSuchTrack;
         Refused: NotALevel Silent;
         Failed: NotKept NotMeasured;
+    }
+    effect_settings::SettingRefused {
+        NotFound: NoSuchEffect NoSuchSetting;
+        Refused: NotOurs NothingNamed NamedTwice OutOfRange NotAChoice Unreadable;
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;
@@ -688,7 +693,7 @@ reasons! {
     render::ListenError {
         NotFound: NoSuchTrack NoSuchRender;
         Conflict: NotLive;
-        Refused: EmptySpan NoPoints NoPlaceZero NoBlock NoHits NotATime BadWindow BadAllPass NothingToMeasure NotMeasured BadRate;
+        Refused: EmptySpan NoPoints NoPlaceZero NoBlock NoHits SameSound NoFile NotATime BadWindow BadAllPass NothingToMeasure NotMeasured BadRate;
         Limit: TooManyAllPass TooManyTaps TooManySamples;
         Busy(5000): RenderRunning;
         NotServed: NotYet;

@@ -13,6 +13,7 @@
 
 extern crate alloc;
 
+mod about;
 pub mod filters;
 pub mod live;
 pub mod profiles;
@@ -177,15 +178,10 @@ fn time(id: &str, name: &str) -> Parameter {
 }
 
 fn note(id: &str, name: &str) -> Parameter {
-    Parameter::new(
-        id,
-        name,
-        Unit::Number { decimals: 0 },
-        0.0,
-        f64::from(NOTE_VALUES - 1),
-        f64::from(DEFAULT_NOTE),
-    )
-    .with_steps(NOTE_VALUES)
+    Parameter {
+        default: f64::from(DEFAULT_NOTE),
+        ..Parameter::choice(id, name, &::parameters::NOTE_VALUES)
+    }
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
@@ -222,6 +218,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
     let default_profile = profiles::profile_index(DEFAULT_PROFILE).unwrap_or(0);
     let mut all = alloc::vec![
