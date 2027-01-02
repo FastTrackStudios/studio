@@ -358,10 +358,10 @@ fn an_exported_song_is_as_it_was_at_the_step_the_report_names() {
     let engine = engine();
     let songs: Vec<PathBuf> = (1..=3).map(|n| make_song(&engine, root.path(), n)).collect();
     let fader = |gain: f64| {
-        let song = songs[0].to_str().unwrap();
-        request(serde_json::json!({ "action": "mixer.set_volume", "id": 1, "gain": gain, "song": song }))
+        let asked = request(serde_json::json!({ "action": "mixer.set_volume", "id": 1, "gain": gain }));
+        engine.run_on(songs[0].to_str().unwrap(), asked)
     };
-    engine.run(fader(0.5)).expect("edited beside the open song");
+    fader(0.5).expect("edited beside the open song");
     let asked_at = engine.session.song(&songs[0]).unwrap().unwrap().at();
     let named: Vec<&str> = [1, 0].iter().map(|n| songs[*n].to_str().unwrap()).collect();
     let asked = serde_json::json!({
@@ -369,7 +369,7 @@ fn an_exported_song_is_as_it_was_at_the_step_the_report_names() {
         "folder": root.path().join("Out").to_str().unwrap(),
     });
     engine.run(request(asked)).expect("it starts");
-    engine.run(fader(0.25)).expect("edited since");
+    fader(0.25).expect("edited since");
     engine.bounces.wait();
     let report = engine.bounces.read(None).unwrap();
     assert_eq!(report.phase, render::BouncePhase::Finished, "{report:?}");
