@@ -1,4 +1,4 @@
-# Every action, version 1.83
+# Every action, version 1.84
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -164,6 +164,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
 | `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
+| `toggle_mix_check` | Mix Check: what in the mix is silent, doubled, left over or wrongly routed, listed with why. | changes |  | 1.84 |
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
@@ -1870,6 +1871,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `reload_plugin` | FX_RELOAD: swap every instance of a rebuilt bundle, in place, for one of the new build, each keeping its state, place, switches and values, while the transport runs. | changes | `path` | 1.0 |
 | `open_editor` | Open the editor window of the plug-in in `slot` (a sandboxed one's in its own process). | changes | `slot` | 1.0 |
 | `close_editor` | Close the editor window of the plug-in in `slot`. | changes | `slot` | 1.0 |
+
+## mix_check
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `check_mix` | List what in the mix is silent, doubled, left over or wrongly routed. | reads | `intended`?, `listen`?, `tracks`? | 1.84 |
 
 ## effect_settings
 

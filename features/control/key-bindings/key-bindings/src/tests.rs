@@ -438,6 +438,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
             "envelope manager",
         ),
         (Command::ToggleRoutingMatrix, "command.toggle_routing_matrix", "routing matrix"),
+        (Command::ToggleMixCheck, "command.toggle_mix_check", "mix check"),
     ] {
         assert_eq!(command.call().name, name);
         assert_eq!(Command::of_call(&command.call()), Some(command), "{name} reads back");

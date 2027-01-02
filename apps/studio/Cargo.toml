@@ -304,6 +304,11 @@ browser.workspace = true
 # The Project Media Bay, the FX Bay and the Track Manager (View menu).
 media-bay.workspace = true
 fx-bay.workspace = true
+# The mix check's page, what it asks and what it marks with the song.
+mix-check.workspace = true
+mix-check-view.workspace = true
+mix-checking.workspace = true
+script-state.workspace = true
 track-manager.workspace = true
 mark-manager.workspace = true
 # Organize Tracks: the selection by the song's track template, and yours saved.

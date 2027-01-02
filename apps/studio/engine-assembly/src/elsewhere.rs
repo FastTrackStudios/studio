@@ -430,6 +430,7 @@ impl crate::Engine {
             | Action::ProjectFile(_)
             | Action::ProjectExport(_)
             | Action::GainStaging(_)
+            | Action::MixCheck(mix_check::MixCheckQuery::CheckMix { listen: Some(_), .. })
             | Action::CompAnalysis(_)
             | Action::Reference(_)
             | Action::Perform(_) => refused(),

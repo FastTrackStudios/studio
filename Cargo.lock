@@ -300,6 +300,7 @@ dependencies = [
  "midi-editor",
  "midi-item",
  "midi-selection",
+ "mix-check",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -15694,6 +15695,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "mix-check"
+version = "26.12.3"
+dependencies = [
+ "render",
+ "schemars",
+ "serde",
+ "serde_json",
+ "track",
+]
+
+[[package]]
+name = "mix-check-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "mix-checking",
+ "render",
+ "serde_json",
+ "track",
+ "window-parts",
+]
+
+[[package]]
+name = "mix-checking"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "curve",
+ "effect-chains",
+ "effect-keying",
+ "eq",
+ "item",
+ "mix-check",
+ "mixer",
+ "parameters",
+ "plugin-host",
+ "project",
+ "render",
+ "routing",
+ "script-state",
+ "serde",
+ "serde_json",
+ "signal",
+ "track",
+]
+
+[[package]]
 name = "mix-review"
 version = "26.12.3"
 dependencies = [
@@ -25105,6 +25155,9 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-check",
+ "mix-check-view",
+ "mix-checking",
  "mix-review",
  "mix-snapshot",
  "mix-variants",
@@ -25161,6 +25214,7 @@ dependencies = [
  "saturation-view",
  "screen-surface",
  "screen-surface-view",
+ "script-state",
  "seat-screens",
  "serde",
  "serde_json",
@@ -25587,6 +25641,8 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-check",
+ "mix-checking",
  "mix-review",
  "mix-snapshot",
  "mixer",
