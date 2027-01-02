@@ -24,7 +24,7 @@ mod asked;
 mod faults;
 
 pub use asked::{key_from, let_go};
-pub use faults::{KeyFault, caused, faults};
+pub use faults::{KeyFault, Why, caused, faults};
 
 use effect_chains::{EffectChains, EffectsAction, Owner};
 use project::{ProjectAction, ProjectState};

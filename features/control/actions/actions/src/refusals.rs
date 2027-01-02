@@ -222,6 +222,7 @@ contracts! {
     Presets: "effects_read.list_chains";
     ProjectExport: "project_file_read.get_song_file";
     Room: "read.get_rooms";
+    MixCheck: "read.get_tracks";
     Listen: "read.get_project" "listen.list_renders";
     Streaming: "streaming.read_streams";
     VideoCapture: "read.get_project";

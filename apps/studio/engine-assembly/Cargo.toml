@@ -60,6 +60,9 @@ clip-grid.workspace = true
 clip-launch.workspace = true
 # Tracks brought to a loudness (`gain_staging.match_loudness`).
 gain-staging.workspace = true
+# What in the mix is silent, doubled, left over or wrongly routed.
+mix-check.workspace = true
+mix-checking.workspace = true
 automation-writer.workspace = true
 automation.workspace = true
 # Each send's level and pan.

@@ -279,6 +279,7 @@ fn run_document(
         | Action::Recording(_)
         | Action::Edit(_)
         | Action::EffectSettings(_)
+        | Action::MixCheck(_)
         | Action::EditRead(_)
         | Action::Arrange(_)
         | Action::ArrangeRead(_)

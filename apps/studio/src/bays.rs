@@ -2,7 +2,7 @@
 //! each panel drawn from the window's project and selection, its gestures
 //! run as this window's person (`Screen::run_actions`, one step each).
 //! Opened from the View menu, or `session do command.toggle_media_bay`,
-//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_mark_manager`, `command.toggle_envelope_manager`, each floating
+//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_mark_manager`, `command.toggle_mix_check`, `command.toggle_envelope_manager`, each floating
 //! over the window (their kinds' home in `screen.rs`'s catalog).
 //!
 //! What the media bay knows of the disk is looked at on a thread of its
@@ -220,6 +220,94 @@ fn take_answers(screen: &Screen, asked: &Rc<RefCell<Asked>>, scan: &mut Signal<S
     }
 }
 
+/// The inspector opened when it isn't on screen: the picked track's chain is
+/// in it.
+fn show_inspector(screen: &Screen) {
+    let shown = screen.dock().is_some_and(|dock| {
+        let space = dock.space();
+        space
+            .of_kind(key_bindings::command::INSPECTOR)
+            .any(|panel| space.on_screen(panel.id))
+    });
+    if !shown {
+        screen.run_action(
+            workspace::DockAction::OpenPanel {
+                kind: key_bindings::command::INSPECTOR.to_owned(),
+            }
+            .into(),
+        );
+    }
+}
+
+/// The mix check, of this window's song: looked at again whenever the song
+/// changes, listened to when asked.
+#[component]
+pub(crate) fn MixCheckHere() -> Element {
+    let screen: Screen = use_context();
+    let (project, checking) = (screen.project, screen.clone());
+    use_effect(move || {
+        let _ = project.read();
+        checking.check_mix();
+    });
+    let said = (screen.mix_check_said)();
+    let marked = project.read().script_state.clone();
+    let findings = said.findings(|key| marked.get(None, mix_check::INTENDED, key).is_some());
+    let timeline = screen.timeline;
+    let selected = use_memo(move || {
+        let range = timeline.read().presence.time_selection?;
+        Some(render::Span {
+            from: range.start,
+            to: range.end,
+        })
+    });
+    rsx! {
+        mix_check_view::MixCheck {
+            said,
+            findings,
+            selected: selected(),
+            wish: move |wish| grant(&screen, wish),
+        }
+    }
+}
+
+fn grant(screen: &Screen, wish: mix_check_view::Wish) {
+    use mix_check_view::Wish;
+    use script_state::ScriptStateAction as Note;
+    let section = mix_check::INTENDED.to_owned();
+    match wish {
+        Wish::Show { tracks, effect } => {
+            let how = timeline::Pick::Only;
+            screen.run_action(timeline::TimelineAction::SelectTracks { tracks, how }.into());
+            if effect {
+                show_inspector(screen);
+            }
+        }
+        Wish::Fix(actions) => match actions.into_iter().map(serde_json::from_value).collect() {
+            Ok(actions) => screen.run_actions(actions),
+            Err(why) => {
+                let mut refused = screen.refused;
+                refused.set(Some(why.to_string()));
+            }
+        },
+        Wish::Intend { key, intended: true } => {
+            let value = "intended".to_owned();
+            screen.run_action(
+                Note::SetScriptState {
+                    track: None,
+                    section,
+                    key,
+                    value,
+                }
+                .into(),
+            );
+        }
+        Wish::Intend { key, intended: false } => {
+            screen.run_action(Note::RemoveScriptState { track: None, section, key }.into());
+        }
+        Wish::Listen(span) => screen.listen_to_mix(span),
+    }
+}
+
 /// The FX Bay, on this window's project, offering the plug-ins this
 /// window's engine found as replacements.
 #[component]
@@ -239,22 +327,7 @@ pub(crate) fn FxBayHere() -> Element {
     let opening = screen.clone();
     // The effect's track is picked (its own action); the inspector shows the
     // picked track's chain, so it's opened when it isn't on screen.
-    let on_open = move |_: track::TrackId| {
-        let shown = opening.dock().is_some_and(|dock| {
-            let space = dock.space();
-            space
-                .of_kind(key_bindings::command::INSPECTOR)
-                .any(|panel| space.on_screen(panel.id))
-        });
-        if !shown {
-            opening.run_action(
-                workspace::DockAction::OpenPanel {
-                    kind: key_bindings::command::INSPECTOR.to_owned(),
-                }
-                .into(),
-            );
-        }
-    };
+    let on_open = move |_: track::TrackId| show_inspector(&opening);
     rsx! {
         fx_bay::FxBay { project, installed, execute, on_open }
     }

@@ -1053,6 +1053,7 @@ fn runs_apart(action: &actions::Action) -> bool {
             | Action::ArrangeRead(_)
             | Action::ReviewRead(_)
             | Action::Listen(_)
+            | Action::MixCheck(_)
     )
 }
 

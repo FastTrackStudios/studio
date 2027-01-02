@@ -33,6 +33,7 @@ automation-writing.workspace = true
 parameters.workspace = true
 reference-compare.workspace = true
 gain-staging.workspace = true
+mix-check.workspace = true
 comping.workspace = true
 recording.workspace = true
 group.workspace = true

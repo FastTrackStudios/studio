@@ -60,6 +60,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_clean_up", "clean up", "data-clean-up"),
         ("command.toggle_no_hit_markers", "no hit markers", "data-no-hit"),
         ("command.toggle_routing_matrix", "routing matrix", "data-routing-matrix"),
+        ("command.toggle_mix_check", "mix check", "data-mix-check"),
         ("command.toggle_action_list", "action list", "data-action-list"),
     ] {
         assert_eq!(area_of(&mut window, kind), None, "{kind} isn't open at first");

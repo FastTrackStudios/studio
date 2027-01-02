@@ -53,6 +53,7 @@ mod midi_out;
 mod midi_record;
 mod midi_replug;
 mod missing_media;
+mod mix_check;
 mod no_allocation;
 mod note_effects;
 mod offline;

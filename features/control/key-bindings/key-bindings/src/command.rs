@@ -83,6 +83,9 @@ pub const CLEAN_UP: &str = "clean up";
 /// [`Command::ToggleNoHitMarkers`] shows or hides.
 pub const NO_HIT_MARKERS: &str = "no hit markers";
 
+/// The mix check, which [`Command::ToggleMixCheck`] shows or hides.
+pub const MIX_CHECK: &str = "mix check";
+
 /// The Action List's panel kind, which [`Command::ToggleActionList`] shows
 /// or hides (REAPER's Actions window, with its Mouse Modifiers).
 pub const ACTION_LIST: &str = "action list";
@@ -451,6 +454,9 @@ pub enum Command {
     /// The drum markers with no hit under them, listed: each put on its hit,
     /// taken out or kept.
     ToggleNoHitMarkers,
+    /// Mix Check: what in the mix is silent, doubled, left over or wrongly
+    /// routed, listed with why.
+    ToggleMixCheck,
     /// The routing matrix: every track against where its sound goes (REAPER's).
     ToggleRoutingMatrix,
     /// A kind of instrument's tracks added at the selection, its folder and
@@ -884,6 +890,7 @@ impl Command {
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
+            Command::ToggleMixCheck => "command.toggle_mix_check",
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
@@ -1102,6 +1109,7 @@ impl Command {
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
             | Command::ToggleNoHitMarkers
+            | Command::ToggleMixCheck
             | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
@@ -1191,6 +1199,7 @@ impl Command {
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),
+            Command::ToggleMixCheck => Some(MIX_CHECK),
             Command::ToggleRoutingMatrix => Some(ROUTING_MATRIX),
             Command::ToggleActionList => Some(ACTION_LIST),
             _ => None,

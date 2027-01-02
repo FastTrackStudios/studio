@@ -1744,6 +1744,7 @@ impl Engine {
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::Reference(_) => self.run_reference(&action, asked),
             Action::GainStaging(_) => self.run_gain_staging(&action, asked),
+            Action::MixCheck(query) => self.run_mix_check(query),
             Action::Review(_) | Action::ReviewRead(_) => self.run_review(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => {
                 self.run_hosting(&action, asked)

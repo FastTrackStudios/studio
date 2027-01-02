@@ -424,6 +424,9 @@ mix-review = { path = "features/project/comments/mix-review" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mix-wave = { path = "features/project/transport/mix-wave" }
+mix-check = { path = "features/project/mixer/mix-check" }
+mix-check-view = { path = "features/project/mixer/mix-check-view" }
+mix-checking = { path = "features/project/mixer/mix-checking" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-canvas = { path = "features/project/mixer/mixer-canvas" }
 mixer-store = { path = "features/project/mixer/mixer-store" }

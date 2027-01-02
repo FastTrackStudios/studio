@@ -125,6 +125,7 @@ pub const SETS: &[Set] = &[
             "listen.compare",
             "listen.listen",
             "listen.align_mics",
+            "mix_check.check_mix",
             "plugin_query.list_effects",
             "effects_read.list_chains",
         ],
@@ -368,6 +369,7 @@ pub const SETS: &[Set] = &[
             "presets",
             "plugin_query",
             "effect_settings",
+            "mix_check",
         ],
     },
     Set {

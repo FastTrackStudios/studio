@@ -26,6 +26,7 @@ pub(crate) mod media;
 pub(crate) mod media_finding;
 pub(crate) mod midi;
 pub(crate) mod mix;
+mod mix_check;
 pub(crate) mod outside;
 pub(crate) mod packaging;
 pub(crate) mod patches;

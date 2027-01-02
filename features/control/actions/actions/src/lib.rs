@@ -534,6 +534,7 @@ impl Action {
             | Action::AutomationWriting(_)
             | Action::Reference(_)
             | Action::GainStaging(_)
+            | Action::MixCheck(_)
             | Action::MixRead(_)
             | Action::Review(_)
             | Action::ReviewRead(_)
@@ -932,6 +933,8 @@ pub enum Refusal {
     /// An effect's settings': none called that, or not a value of it.
     #[error(transparent)]
     EffectSettings(effect_settings::SettingRefused),
+    #[error(transparent)]
+    MixCheck(render::ListenError),
     #[error(transparent)]
     Workspace(workspace::WorkspaceError),
     #[error(transparent)]
@@ -1466,6 +1469,7 @@ actions! {
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
         ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
+        ToggleMixCheck "toggle_mix_check" Changes,
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
@@ -2900,6 +2904,10 @@ actions! {
         ReloadPlugin "reload_plugin" Changes,
         OpenEditor "open_editor" Changes,
         CloseEditor "close_editor" Changes,
+    }
+    // What is silent, doubled, left over or wrongly routed: lists, changes nothing.
+    MixCheck("mix_check", mix_check::MixCheckQuery, mix_check::MixCheckQuery) {
+        CheckMix "check_mix" Reads,
     }
     // One of our own effects set by name, in the units its window shows.
     EffectSettings("effect_settings", effect_settings::EffectSettingsAction, effect_settings::EffectSettingsAction) {

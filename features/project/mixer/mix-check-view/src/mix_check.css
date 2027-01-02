@@ -1,0 +1,14 @@
+/* A finding is as tall as what it says; the rest is window-parts'. */
+.fts-mc-row { display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border-bottom: 1px solid #23252a; }
+.fts-mc-row:hover { background: #1b1c20; }
+.fts-mc-said { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.fts-mc-kind { color: #969eab; font-size: 11px; font-weight: 600; }
+.fts-mc-what { font-weight: 600; line-height: 1.35; }
+.fts-mc-why { color: #b4bac5; line-height: 1.4; }
+.fts-mc-acts { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 5px; max-width: 200px; }
+.fts-mc-row.meant .fts-mc-what, .fts-mc-row.meant .fts-mc-why { color: #969eab; }
+.fts-mc-foot {
+  flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  border-top: 1px solid #2a2c31; color: #969eab; line-height: 1.35;
+}
+.fts-mc-foot .text { flex: 1 1 0; min-width: 0; }
