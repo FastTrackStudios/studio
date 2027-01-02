@@ -92,11 +92,16 @@ impl Mode {
 }
 
 /// Somebody listens to the song, on this computer or a phone, and nothing
-/// may disturb it. Anyone switches it on or off; it ends with the app.
+/// may disturb it. Whoever switches it on, only a person ends one a person
+/// began; it ends with the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Listening {
     /// Since then, milliseconds since 1970, UTC.
     pub since: i64,
+    /// An agent began it, so an agent may end it: nobody has said since that
+    /// they listen themselves.
+    #[serde(default)]
+    pub by_agent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -111,15 +116,16 @@ pub enum ShowModeAction {
     /// The check alone: read it with `read.get_show_mode`.
     CheckShow,
     /// Somebody listens now, here or on a phone: renders, bounces, listens
-    /// and measurements wait in `jobs.list_jobs` until `stop_listening`, and
+    /// and measurements wait in `jobs.list_jobs` until that ends, and
     /// whatever an agent asks that changes the song or what plays is refused
     /// with the reason, faders, play and stop too. A listen or measurement
     /// that answers with what it heard waits 60 s at most and is then
     /// refused too. Reads and all a person does go on. On already: nothing
     /// changes. Ends with the app.
     StartListening,
-    /// What waited goes on, and agents may edit again. Off already:
-    /// nothing changes.
+    /// What waited goes on, and agents may edit again. An agent ends only a
+    /// listening an agent began (`by_agent`): one the owner switched on is
+    /// the owner's to end, in the app. Off already: nothing changes.
     StopListening,
 }
 

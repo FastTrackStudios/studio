@@ -174,9 +174,9 @@ fn while_somebody_listens_a_measurement_waits_and_can_be_stopped() {
 fn while_somebody_listens_only_agents_edits_are_held() {
     let (engine, _root) = playing(None, false);
     set_ready(&engine);
-    assert_eq!(engine.held_from_agents("mixer.set_volume"), None);
+    assert_eq!(engine.held_from_agents("mixer.set_volume", None), None);
     engine.listening_now(true);
-    let held = engine.held_from_agents("mixer.set_volume").unwrap();
+    let held = engine.held_from_agents("mixer.set_volume", None).unwrap();
     assert!(held.to_string().contains("somebody is listening"), "{held}");
     by_name(&engine, json!({"action": "add_track", "track": {"id": 2, "name": "Mine"}})).unwrap();
     by_name(&engine, json!({"action": "mixer.set_volume", "id": 2, "gain": 0.5})).unwrap();
@@ -186,4 +186,104 @@ fn while_somebody_listens_only_agents_edits_are_held() {
     assert!(engine.show_mode.jobs().is_paused());
     engine.listening_now(false);
     assert!(!engine.show_mode.jobs().is_paused());
+}
+
+/// `json` as an agent's request is done: held, or run as an agent's.
+fn as_agent(engine: &Engine, json: serde_json::Value) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    let call: action_call::Value = serde_json::from_value(json).unwrap();
+    let request = actions::Request::from_value(call)?;
+    let name = request.action.name().to_string();
+    if !request.action.entry().leaves_the_sound()
+        && let Some(why) = engine.held_from_agents(&name, Some(&request.action))
+    {
+        return Err(why);
+    }
+    engine.run_for_agent(None, request, |request| engine.run(request))
+}
+
+fn is_held(answer: &Result<Option<serde_json::Value>, actions::Refusal>) -> bool {
+    matches!(answer, Err(actions::Refusal::Action(actions::ActionError::SomebodyListens { .. })))
+}
+
+#[test]
+fn an_agent_ends_only_a_listening_an_agent_began() {
+    let (engine, _root) = playing(None, false);
+    let (start, stop) = (
+        json!({"action": "show_mode.start_listening"}),
+        json!({"action": "show_mode.stop_listening"}),
+    );
+    // The owner's, from the window or by name: an agent's "start" doesn't
+    // make it the agent's.
+    for by_name_too in [false, true] {
+        if by_name_too {
+            by_name(&engine, start.clone()).unwrap();
+        } else {
+            engine.listening_now(true);
+        }
+        as_agent(&engine, start.clone()).unwrap();
+        let refused = as_agent(&engine, stop.clone());
+        assert!(is_held(&refused), "{refused:?}");
+        let said = refused.unwrap_err().to_string();
+        assert!(said.contains("the owner switches that off"), "{said}");
+        assert!(now(&engine).listening.is_some_and(|listening| !listening.by_agent));
+        by_name(&engine, stop.clone()).unwrap();
+        assert_eq!(now(&engine).listening, None);
+    }
+
+    // An agent's own, until the owner says that they listen too.
+    as_agent(&engine, start.clone()).unwrap();
+    assert!(now(&engine).listening.unwrap().by_agent);
+    as_agent(&engine, stop.clone()).unwrap();
+    assert_eq!(now(&engine).listening, None);
+    as_agent(&engine, start).unwrap();
+    engine.listening_now(true);
+    assert!(is_held(&as_agent(&engine, stop)));
+    engine.listening_now(false);
+}
+
+#[test]
+fn while_somebody_listens_an_agent_cancels_only_what_an_agent_began() {
+    use jobs::Jobs as _;
+    let (engine, root) = playing(None, false);
+    set_ready(&engine);
+    engine.listening_now(true);
+    let bounce = |folder: &str| json!({"action": "listen.start_bounce", "tail_ms": 0, "folder": root.path().join(folder)});
+    let render = json!({"action": "listen.start_render", "request": {}});
+    let cancel_job = |id: &serde_json::Value| json!({"action": "jobs.cancel_job", "id": id});
+    let cancel_render = |id: &serde_json::Value| json!({"action": "listen.cancel_render", "id": id});
+
+    // Exports wait for the listening: the owner's stays, whoever asks by
+    // whichever name.
+    let owners = by_name(&engine, bounce("Owner")).unwrap().unwrap()["job"].clone();
+    assert!(owners.is_u64(), "{owners}");
+    assert!(is_held(&as_agent(&engine, cancel_job(&owners))));
+    assert!(engine.jobs.list().iter().any(|job| json!(job.id) == owners), "it's waiting still");
+    by_name(&engine, cancel_job(&owners)).unwrap();
+    engine.bounces.wait();
+
+    let agents = as_agent(&engine, bounce("Agent")).unwrap().unwrap()["job"].clone();
+    as_agent(&engine, cancel_job(&agents)).unwrap();
+    engine.bounces.wait();
+
+    let owners = by_name(&engine, render.clone()).unwrap().unwrap()["id"].clone();
+    assert!(is_held(&as_agent(&engine, cancel_render(&owners))));
+    assert_eq!(by_name(&engine, cancel_render(&owners)).unwrap(), Some(json!(true)));
+    let stopped = |id: &serde_json::Value| {
+        while by_name(&engine, json!({"action": "listen.read_render", "id": id}))
+            .unwrap()
+            .unwrap()["phase"]
+            == "running"
+        {
+            std::thread::yield_now();
+        }
+    };
+    stopped(&owners);
+    let agents = as_agent(&engine, render).unwrap().unwrap()["id"].clone();
+    assert_eq!(as_agent(&engine, cancel_render(&agents)).unwrap(), Some(json!(true)));
+    stopped(&agents);
+
+    // Nobody listening, an agent cancels anything, as before.
+    engine.listening_now(false);
+    let job = engine.jobs.start("Rendering".into(), 2, true);
+    as_agent(&engine, cancel_job(&json!(job))).unwrap();
 }

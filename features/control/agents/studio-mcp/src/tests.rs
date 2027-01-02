@@ -534,6 +534,11 @@ fn the_mixing_guides_say_which_tool_answers_what() {
         assert!(line.is_some_and(|line| line.contains(tool)), "{question}: {line:?}");
     }
     let master = text("master-a-song");
+    assert!(
+        master.find("owner: \"mastering\"") < master.find("owner: \"master\""),
+        "the section first"
+    );
+    assert!(master.contains("mastering: true"), "its export says so");
     let plain_mix = master.find("listen_start_bounce {versions").unwrap();
     let compared = master.find("listen_compare_sounds").unwrap();
     assert!(plain_mix < compared && compared < master.find("Hand over").unwrap());
@@ -550,6 +555,10 @@ fn the_mixing_guides_calls_are_taken_as_written() {
     let off = json!({ "owner": "master", "layer": "Main", "block": "7", "bypass": true });
     let change = json!({ "action": "effects.bypass_block", "owner": "master", "layer": "Main", "block": "7", "bypass": false });
     let ceiling = json!({ "action": "effects.set_block_parameter", "owner": "master", "layer": "Main", "block": "7", "parameter": "ceiling", "value": -1 });
+    let limiter = json!({
+        "action": "effects.add_block", "owner": "mastering", "layer": "Main",
+        "block": { "id": "limiter", "kind": { "signal": "master-limiter" }, "params": { "in_gain": 3, "ceiling": -1 } },
+    });
     let mix = json!({ "file": { "path": "Renders/Mix.wav" } });
     let seconds = json!({ "from": 10.0, "to": 14.0 });
     for (name, args) in [
@@ -584,6 +593,10 @@ fn the_mixing_guides_calls_are_taken_as_written() {
         (
             "listen_start_bounce",
             json!({ "versions": [{ "name": "Mix" }, { "name": "Master", "change": [change, ceiling] }] }),
+        ),
+        (
+            "listen_start_bounce",
+            json!({ "mastering": true, "versions": [{ "name": "Master", "change": [limiter] }] }),
         ),
         (
             "batch",
