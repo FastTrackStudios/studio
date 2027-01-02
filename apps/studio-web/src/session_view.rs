@@ -357,8 +357,11 @@ mod views {
             }
         });
         let can_hear = mastering.is_some();
+        // The page opens where nothing sounds, and is given an engine later.
+        let hears = use_hook(|| Rc::new(RefCell::new(None::<Mastering>)));
+        hears.replace(mastering);
         use_future(move || {
-            let (host, levels, mastering) = (host.clone(), levels.clone(), mastering.clone());
+            let (host, levels, hears) = (host.clone(), levels.clone(), hears.clone());
             async move {
                 let Some(levels) = levels else { return };
                 loop {
@@ -371,11 +374,9 @@ mod views {
                     if *shown.peek() != now {
                         shown.set(now);
                     }
-                    if let Some(mastering) = &mastering {
-                        let now = mastering(None);
-                        if *mastered.peek() != now {
-                            mastered.set(now);
-                        }
+                    let now = hears.borrow().as_ref().map(|mastering| mastering(None)).unwrap_or_default();
+                    if *mastered.peek() != now {
+                        mastered.set(now);
                     }
                 }
             }
