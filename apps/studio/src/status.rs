@@ -510,7 +510,7 @@ pub(crate) fn undisturbed(screen: &Screen) -> Option<session_touch::Undisturbed>
     let home_machine::desk::Listening { on, may } = (screen.status.listening)()?;
     Some(session_touch::Undisturbed {
         on,
-        listen: may.then(|| Callback::new(move |on| hub.borrow().engine().listen(on))),
+        listen: may.then(|| Callback::new(move |on| hub.borrow().engine().listen_undisturbed(on))),
     })
 }
 

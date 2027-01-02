@@ -639,7 +639,7 @@ impl Machines {
             }
             Do::Undisturbed { on } => {
                 if let Some(visit) = self.visit() {
-                    visit.arrives.engine.listen(on);
+                    visit.arrives.engine.listen_undisturbed(on);
                 }
             }
             Do::Look { key } => apart(move || {

@@ -475,7 +475,7 @@ impl crate::Engine {
     }
 
     /// The person at this device listens, or no more, wherever the song plays.
-    pub fn listen(&self, on: bool) {
+    pub fn listen_undisturbed(&self, on: bool) {
         if !self.elsewhere.listens(Some(on)) {
             self.listening_now(on);
         }
