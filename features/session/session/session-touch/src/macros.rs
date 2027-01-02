@@ -50,10 +50,11 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
     if *room.peek() != own {
         room.set(own);
     }
+    let faces = try_use_context::<effect_panel::window::Faces>();
     let picture = use_callback(move |(block, band, on_press): macro_page::PictureRequest| {
         let project = touch.project.read();
         let effect = Shown::of(&project, block, touch.effects.parameters)?;
-        if crate::face::use_has_face(Some(&effect)) != Some(false) {
+        if crate::face::has_face(faces.as_ref(), Some(&effect)) != Some(false) {
             return Some(rsx! {
                 crate::face::BlockPicture { key: "{block.0}", id: block, only: band, on_press }
             });

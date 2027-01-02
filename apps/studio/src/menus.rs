@@ -95,6 +95,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.toggle_mark_manager", "Markers"),
                     action("command.toggle_envelope_manager", "Envelope Manager"),
                     action("command.toggle_routing_matrix", "Routing Matrix"),
+                    action("command.toggle_mix_check", "Mix Check"),
                     action("command.toggle_performance", "Performance Meter"),
                     action("command.toggle_action_list", "Action List…"),
                     MenuItem::Separator,
@@ -265,10 +266,14 @@ pub fn picked(id: &str) {
     }
 }
 
-/// The main window's screen takes the menu bar's picks, from now on.
-pub fn use_menu_target(screen: &Screen) {
+/// The main window's screen takes the menu bar's picks, from now on; another
+/// window's (not `main`) takes none.
+pub fn use_menu_target(screen: &Screen, main: bool) {
     let screen = screen.clone();
     use_hook(move || {
+        if !main {
+            return;
+        }
         let runtime = dioxus::dioxus_vdom::Runtime::current();
         let main = screen.clone();
         let root = runtime.clone();

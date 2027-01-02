@@ -1,0 +1,26 @@
+[package]
+name = "mix-check-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Mix Check: what in the mix is silent, doubled, left over or wrongly routed, listed with why, gone to, put right where one press can, or marked as intended"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What was found.
+mix-checking.workspace = true
+# The stretch listened to.
+render.workspace = true
+# A fix's actions, as they're sent.
+serde_json.workspace = true
+track.workspace = true
+# Its head, filter and buttons, as every list's.
+window-parts.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# Drawn and pressed with no screen.
+headless-window.workspace = true

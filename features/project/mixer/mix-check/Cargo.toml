@@ -1,0 +1,19 @@
+[package]
+name = "mix-check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Asking what in a mix is silent, doubled, left over or wrongly routed"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+render.workspace = true
+schemars.workspace = true
+serde.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -681,6 +681,10 @@ pub struct Screen {
     /// When it's to listen again, and the kits it's still listening to.
     no_hit_wanted: Rc<Cell<Option<f64>>>,
     no_hit_asked: Rc<RefCell<Vec<editing::EditGroupId>>>,
+    /// What the engine last said of the mix, while its page is open.
+    pub mix_check_said: Signal<mix_check_view::Said>,
+    /// When the mix is checked again.
+    mix_check_wanted: Rc<Cell<Option<f64>>>,
     /// The places a list has, drawn on their tracks.
     pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
@@ -1024,6 +1028,8 @@ impl Screen {
             no_hit_said: Signal::new(no_hit_view::Said::default()),
             no_hit_wanted: Rc::default(),
             no_hit_asked: Rc::default(),
+            mix_check_said: Signal::new(mix_check_view::Said::default()),
+            mix_check_wanted: Rc::default(),
             found_places: Signal::new(Vec::new()),
             computing: Rc::default(),
             long: Signal::new(Vec::new()),
@@ -1787,6 +1793,8 @@ impl Screen {
         self.no_hit_asked.take();
         let mut heard = self.no_hit_said;
         heard.set(no_hit_view::Said::default());
+        let mut mix = self.mix_check_said;
+        mix.set(mix_check_view::Said::default());
         // Named by the last song's tracks: this one's have the same numbers.
         let next = {
             let shown = self.audio_shown.peek();
@@ -4434,7 +4442,7 @@ impl Screen {
                 &self.saves
             } else if matches!(asked, AskedFor::Staging(..)) {
                 &self.measurements
-            } else if matches!(asked, AskedFor::MissingMedia) {
+            } else if matches!(asked, AskedFor::MissingMedia | AskedFor::MixCheck(_)) {
                 &self.searches
             } else if long {
                 &self.computing
@@ -4559,6 +4567,56 @@ impl Screen {
         said.heard = Rc::new(heard);
         said.refused = refused;
         said.listening = !self.no_hit_asked.borrow().is_empty() || self.no_hit_wanted.get().is_some();
+    }
+
+    /// The song has changed: its mix is checked again once it has stopped
+    /// ([`ask_mix_check`](Self::ask_mix_check)).
+    pub(crate) fn check_mix(&self) {
+        self.mix_check_wanted.set(Some(self.now() + PREVIEW_AFTER_MS));
+    }
+
+    /// The mix checked, when its moment has come and nothing is about to
+    /// change it.
+    fn ask_mix_check(&self) {
+        let due = self.mix_check_wanted.get().is_some_and(|due| self.now() >= due);
+        if due && self.still_working().0 == 0 {
+            self.mix_check_wanted.take();
+            self.ask_mix(None);
+        }
+    }
+
+    /// The mix checked and `span` of it listened to.
+    pub(crate) fn listen_to_mix(&self, span: render::Span) {
+        let mut said = self.mix_check_said;
+        said.write().listening = Some(span);
+        self.ask_mix(Some(span));
+    }
+
+    fn ask_mix(&self, listen: Option<render::Span>) {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            self.mix_checked(listen, Err("the engine isn't here to check it".to_owned()));
+            return;
+        };
+        let query = mix_check::MixCheckQuery::CheckMix {
+            tracks: std::collections::BTreeSet::default(),
+            listen,
+            intended: true,
+        };
+        self.send_asks(&apart, vec![(Action::MixCheck(query), AskedFor::MixCheck(listen))]);
+    }
+
+    fn mix_checked(&self, listened: Option<render::Span>, report: Result<mix_checking::Report, String>) {
+        let mut said = self.mix_check_said;
+        let mut said = said.write();
+        match report {
+            Ok(report) => said.take(listened, report),
+            Err(why) => {
+                if listened.is_some() {
+                    said.listening = None;
+                }
+                said.refused = Some(why);
+            }
+        }
     }
 
     /// What an edit of the `named` items made is selected with them, as its
@@ -4717,6 +4775,14 @@ impl Screen {
         }
         if let AskedFor::NoHit(kit) = asked {
             self.no_hit_answered(kit, ran.answer);
+            return;
+        }
+        if let AskedFor::MixCheck(listened) = asked {
+            let report = ran
+                .answer
+                .map_err(|why| why.to_string())
+                .and_then(|value| serde_json::from_value(value.unwrap_or_default()).map_err(|why| why.to_string()));
+            self.mix_checked(listened, report);
             return;
         }
         if let AskedFor::CleanUp(number) = asked {
@@ -5367,6 +5433,7 @@ impl Screen {
         // the Clean Up window wants of the song after it asked then.
         self.ask_clean_up();
         self.ask_no_hit();
+        self.ask_mix_check();
         // What the engine is done with is the song's that is open still.
         self.take_engine_answers();
         // First: the engine moved to another song (or session), every
@@ -6295,14 +6362,18 @@ pub fn App() -> Element {
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // Every effect panel draws from the faces library, and opens with the
     // look this person chose for its effect.
-    let faces = if crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32") {
-        let faces = effect_panel::window::use_faces_on_demand(crate::faces::library);
-        let (opened, library) = (screen.clone(), faces.library.clone());
-        use_future(move || looks_ahead(opened.clone(), library.clone()));
-        faces
-    } else {
-        effect_panel::window::use_faces_provider(crate::faces::library_read)
-    };
+    let later = crate::launch::product() == crate::launch::Product::Session && !cfg!(target_arch = "wasm32");
+    let library = if later { crate::faces::library } else { crate::faces::library_read };
+    let faces = effect_panel::window::use_faces_from(library, later);
+    let (opened, library) = (screen.clone(), faces.library.clone());
+    use_future(move || {
+        let (opened, library) = (opened.clone(), library.clone());
+        async move {
+            if later {
+                looks_ahead(opened, library).await;
+            }
+        }
+    });
     use_hook(|| screen.installed_looks.library.set(faces.library.clone()).ok());
     use_context_provider(|| effect_panel::window::OpensWith(screen.effect_looks));
     use_context_provider(|| effect_panel::window::At(PLACE));
@@ -7394,6 +7465,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::bays::NoHitMarkersHere {} },
         ),
         kind(
+            key_bindings::command::MIX_CHECK,
+            "Mix Check",
+            "CHECK",
+            floating(180.0, 100.0, 760.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::bays::MixCheckHere {} } },
+        ),
+        kind(
             key_bindings::command::ROUTING_MATRIX,
             "Routing Matrix",
             "ROUTE",
@@ -8079,6 +8158,8 @@ enum AskedFor {
     CleanUp(u64),
     /// The list of drum markers with no hit under them, one kit's.
     NoHit(editing::EditGroupId),
+    /// The mix check's page, and the stretch listened to for it.
+    MixCheck(Option<render::Span>),
     /// The place found is where the edit cursor goes.
     Cursor,
     /// The files found are played from where they are.
@@ -8127,6 +8208,7 @@ impl AskedFor {
                 | AskedFor::Levels(_)
                 | AskedFor::CleanUp(_)
                 | AskedFor::NoHit(_)
+                | AskedFor::MixCheck(_)
                 | AskedFor::Staging(..)
         )
     }
@@ -8143,6 +8225,7 @@ impl AskedFor {
             | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::NoHit(_)
+            | AskedFor::MixCheck(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
             | AskedFor::Preview(_)
@@ -10113,9 +10196,7 @@ pub fn ArrangementHere(
             media: Some(media),
         })
     });
-    if let Some(waves) = waves {
-        use_context_provider(|| waves);
-    }
+    use_hook(|| waves.map(provide_context));
     // Lighting items' colour strips, when the engine's in this process
     // (their workers are threads of its own).
     use_input_sources(&screen);
@@ -10125,9 +10206,7 @@ pub fn ArrangementHere(
             timeline_view::ItemPictures(studio_assembly::item_pictures(move || engine.upgrade()?.session_folder()))
         })
     });
-    if let Some(pictures) = pictures {
-        use_context_provider(|| pictures);
-    }
+    use_hook(|| pictures.map(provide_context));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
@@ -10141,7 +10220,9 @@ pub fn ArrangementHere(
     });
     let (pointing, scrolling, opening) = (screen.clone(), screen.scroll, screen.clone());
     // The full track panel's width: the pack's track panel row as it drew it.
-    let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
+    // The look is read either way: `tcp` comes and goes with the window's width.
+    let look = theme::current::use_look();
+    let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&look));
     // Whether the transport plays: the arrangement's play cursor glides only then.
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);

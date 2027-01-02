@@ -55,7 +55,13 @@ pub fn has(library: &Library, effect: &str) -> bool {
 /// none); `None` while what `effect` is drawn with is being read.
 #[must_use]
 pub fn use_has(effect: &str) -> Option<bool> {
-    let Some(faces) = try_use_context::<Faces>() else {
+    has_in(try_use_context::<Faces>().as_ref(), effect)
+}
+
+/// [`use_has`] of `faces`, this window's: for a callback, where no hook runs.
+#[must_use]
+pub fn has_in(faces: Option<&Faces>, effect: &str) -> Option<bool> {
+    let Some(faces) = faces else {
         return Some(false);
     };
     let _ = faces.generation.read();

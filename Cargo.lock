@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -300,6 +300,7 @@ dependencies = [
  "midi-editor",
  "midi-item",
  "midi-selection",
+ "mix-check",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -869,7 +870,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -1394,6 +1395,7 @@ dependencies = [
 name = "arrangement-canvas"
 version = "26.12.3"
 dependencies = [
+ "accesskit_consumer",
  "anyrender",
  "anyrender_vello_cpu",
  "blitz-dom",
@@ -4074,7 +4076,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -4085,7 +4087,7 @@ dependencies = [
  "color",
  "cssparser",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -4125,7 +4127,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -4136,7 +4138,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -4148,7 +4150,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -4171,7 +4173,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -4198,7 +4200,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -6560,7 +6562,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 
 [[package]]
 name = "deesser"
@@ -15436,6 +15438,7 @@ dependencies = [
 name = "midi-editor-canvas"
 version = "26.12.3"
 dependencies = [
+ "accesskit_consumer",
  "anyrender",
  "blitz-dom",
  "dioxus",
@@ -15689,6 +15692,55 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mix-check"
+version = "26.12.3"
+dependencies = [
+ "render",
+ "schemars",
+ "serde",
+ "serde_json",
+ "track",
+]
+
+[[package]]
+name = "mix-check-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "mix-checking",
+ "render",
+ "serde_json",
+ "track",
+ "window-parts",
+]
+
+[[package]]
+name = "mix-checking"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "curve",
+ "effect-chains",
+ "effect-keying",
+ "eq",
+ "item",
+ "mix-check",
+ "mixer",
+ "parameters",
+ "plugin-host",
+ "project",
+ "render",
+ "routing",
+ "script-state",
+ "serde",
+ "serde_json",
+ "signal",
+ "track",
 ]
 
 [[package]]
@@ -25103,6 +25155,9 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-check",
+ "mix-check-view",
+ "mix-checking",
  "mix-review",
  "mix-snapshot",
  "mix-variants",
@@ -25159,6 +25214,7 @@ dependencies = [
  "saturation-view",
  "screen-surface",
  "screen-surface-view",
+ "script-state",
  "seat-screens",
  "serde",
  "serde_json",
@@ -25585,6 +25641,8 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-check",
+ "mix-checking",
  "mix-review",
  "mix-snapshot",
  "mixer",
@@ -26160,7 +26218,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba#72a9d7648ff5a36d72919d4b42ef3195cfb9a2ba"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

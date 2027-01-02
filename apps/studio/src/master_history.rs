@@ -642,10 +642,10 @@ mod tests {
         println!("maximum {:?}, end {:?}", data[i], data.last());
         fn plot_test() -> Element {
             let data = use_context::<Arc<Vec<Point>>>();
-            let index = use_signal(|| use_context_index(&data));
+            let index = use_signal(|| loudest(&data));
             rsx! {div{style:"background:#202328;color:white;padding:18px;",Plot{data,index,go:move |_|{}}}}
         }
-        fn use_context_index(data: &[Point]) -> usize {
+        fn loudest(data: &[Point]) -> usize {
             (0..data.len())
                 .max_by(|&a, &b| data[a].true_peak.partial_cmp(&data[b].true_peak).unwrap())
                 .unwrap()

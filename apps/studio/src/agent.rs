@@ -1126,8 +1126,41 @@ pub fn fields(args: &[String]) -> Value {
     Value::Object(fields)
 }
 
+/// `studio do batch --json '{"actions": [{"action": …}, …], "label": …}'`:
+/// each in turn as one undo step; one refused takes the ones before it back.
+fn batch(surface: &dyn Surface, asked: &Value) -> Result<Value, architect_surface::Fault> {
+    use architect_surface::{Class, Fault};
+    let wrong = || {
+        Fault::new(
+            Class::BadCall,
+            "batch takes {\"actions\": [{\"action\": \"mixer.set_volume\", …}, …], \"label\": \"…\"}".to_owned(),
+        )
+    };
+    let actions = asked["actions"]
+        .as_array()
+        .filter(|actions| !actions.is_empty())
+        .ok_or_else(wrong)?;
+    architect_surface::grouped(surface, asked["label"].as_str().unwrap_or("Agent: batch"), || {
+        let mut answers = Vec::new();
+        for (step, action) in actions.iter().enumerate() {
+            let mut fields = action.as_object().cloned().ok_or_else(wrong)?;
+            let name = fields
+                .remove("action")
+                .and_then(|name| name.as_str().map(str::to_owned))
+                .ok_or_else(wrong)?;
+            let answer = surface.call(&name, Value::Object(fields)).map_err(|mut fault| {
+                fault.message = format!("step {step} ({name}): {}", fault.message);
+                fault
+            })?;
+            answers.push(answer);
+        }
+        Ok(json!({ "answers": answers }))
+    })
+}
+
 /// `studio do <action> [field=value…] [--json '{…}'] [--window n]`: the
-/// answer as JSON on stdout; the exit code says what happened.
+/// answer as JSON on stdout; the exit code says what happened. `batch` runs
+/// several as one undo step.
 pub fn act(args: &[String]) -> i32 {
     let Some(name) = args.first().filter(|name| !name.starts_with("--")) else {
         eprintln!(
@@ -1183,7 +1216,11 @@ pub fn act(args: &[String]) -> i32 {
         None => fields(&skip_flags),
     };
     client.use_song(song);
-    match surface.call(name, arguments) {
+    let answer = match name.as_str() {
+        "batch" => batch(&surface, &arguments),
+        _ => surface.call(name, arguments),
+    };
+    match answer {
         Ok(answer) => {
             println!("{}", answer_without_pictures(answer));
             0

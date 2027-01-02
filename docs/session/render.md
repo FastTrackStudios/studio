@@ -190,7 +190,7 @@ The same data, through `session do` or the MCP server's `listen` set
 |---|---|
 | `listen.start_render` (a `render_mix`'s request) | the report as it starts; the render runs on |
 | `listen.read_render [id] [series] [file]` | the report now: `phase` (running with its file, finished, failed, cancelled), `progress` 0 to 1, `elapsed_s`, `rendered_s`, the meter, every file's `stats` once written. `series: true` adds each file's peaks and loudness over time; `file` limits that to one |
-| `listen.start_bounce` (`songs`: `"open"`, `"playing_set"`, `{"setlist": "Album"}` or `{"named": ["One", "Two"]}`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
+| `listen.start_bounce` (`songs`: `"open"`, `"playing_set"`, `{"setlist": "Album"}` or `{"named": ["One", "Two"]}`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`, `change`, `versions`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
 | `listen.read_bounce [id]` | the report now: `phase`, `progress`, each song's files with `loudness` (integrated, true peak), `clips`, `silent` and `missing` buses, and `revision`, the step of the song's history that was exported (`edited_since: true` when the files have later edits too: a window's own, or a step still open) |
 | `listen.cancel_render id` | whether it was running |
 | `listen.list_renders` | this run's renders, newest first, then those kept beside the song (each with `saved`) |
@@ -201,6 +201,38 @@ An export is of the song as it is in the window when it's asked for, with a
 history step still open in it too: undo or change anything as soon as
 `start_bounce` has answered. Songs of a set that are only on disk are read
 when their turn comes.
+
+### Trial changes
+
+`change` is a list of edits tried on a private copy of the song, which is
+what's rendered: the same list `listen.compare` takes. `listen.start_bounce`,
+`listen.render_mix` and `listen.start_render` have it. The song goes on
+playing as it is, and its history has no step of it. It can hold mixer and
+routing edits and, on a chain, `effects.add_block`, `remove_block`,
+`move_block`, `bypass_block`, `set_block_parameter`, `set_block_wet` and
+`edit_block`. An effect added is one of our own, without a file or a saved
+state; anything else is refused before a file is made.
+
+An export makes several `versions` of each song in one call, 16 at most, each
+with a name of its own, its own file (`Song (Ceiling -3).wav`) and its own
+figures in the report. One without a `change` is the song as it is; a `change`
+beside `versions` is in all of them.
+
+```sh
+session bounce --versions '[
+  {"name": "As it is"},
+  {"name": "Ceiling -3", "change": [{"action": "effects.set_block_parameter",
+    "owner": "master", "layer": "Main", "block": "7", "parameter": "ceiling", "value": -3}]}
+]'
+```
+
+The report's songs each say their `version` and its `change`. To make the one
+you like the song's, run that `change` as one undo step: its actions as the
+`calls` of `batch` over MCP, or as they are in the shell:
+
+```sh
+session do batch --json '{"label": "Ceiling -3", "actions": [ … ]}'
+```
 
 A null test or a mix comparison polls `listen.read_render` (without
 series: a few hundred bytes) until `phase` isn't `running`, then reads the

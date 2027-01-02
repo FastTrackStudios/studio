@@ -34,6 +34,11 @@ const WRITERS: usize = 4;
 /// One song to bounce.
 pub struct SongToBounce {
     pub title: String,
+    /// Its place among the songs asked for, from 1, when there are several.
+    pub place: Option<usize>,
+    /// Which version of it, and the edits that make it: in what `load`
+    /// gives already, said in the report.
+    pub version: render::BounceVersion,
     /// Reads it, on the bounce's own thread when its turn comes: a set's
     /// songs aren't all held at once. Or why it can't be played.
     pub load: Load,
@@ -118,6 +123,8 @@ impl Bounces {
                 .iter()
                 .map(|song| BouncedSong {
                     title: song.title.clone(),
+                    version: song.version.name.clone(),
+                    change: song.version.change.clone(),
                     ..BouncedSong::default()
                 })
                 .collect(),
@@ -246,7 +253,7 @@ impl Run {
         for (n, song) in songs.into_iter().enumerate() {
             (self.song, self.song_s, self.done_s) = (n, 0.0, 0.0);
             self.tell(|report| report.songs[n].phase = BouncePhase::Running);
-            let name = render::song_name(&song.title, (self.songs > 1).then_some(n + 1));
+            let name = render::song_name(&song.title, song.place, &song.version.name);
             // Stopped between songs, the next isn't read.
             let made = self.advance(0.0).and_then(|()| {
                 let loaded = (song.load)().map_err(|why| ListenError::Failed { why })?;

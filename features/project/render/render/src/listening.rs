@@ -980,6 +980,11 @@ pub struct RenderMix {
     pub exact: bool,
     #[serde(default)]
     pub full: bool,
+    /// Edits tried on a private copy, which is what's rendered: the same
+    /// list as `compare`'s. The song, its history and what plays have
+    /// nothing of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change: Vec<action_call::Call>,
 }
 
 /// What listens keep between calls.

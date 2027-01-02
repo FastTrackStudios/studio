@@ -60,6 +60,7 @@ fn report(phase: Phase, files: Vec<FileReport>) -> RenderReport {
         id: 3,
         request: RenderMix {
             request: RenderRequest::default(),
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

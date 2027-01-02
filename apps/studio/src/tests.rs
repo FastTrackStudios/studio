@@ -46,6 +46,7 @@ mod midi_editor;
 mod midi_point;
 mod midi_together;
 mod missing_media;
+mod mix_check;
 mod mixer_point;
 mod moved_song;
 mod no_hit_markers;

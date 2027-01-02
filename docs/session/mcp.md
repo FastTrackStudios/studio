@@ -96,7 +96,10 @@ Use seconds or one-based bars at either end, or a unique named
 `{"marker":"In"}` or `{"section":"Bridge"}`. The left boundary uses a
 section's start, the right its end. Omit the source for the master or use
 `{"hears":"solo","tracks":[2,3]}` for a group through the master.
-A change can set mixer and routing controls, block parameters or bypass.
+A change can set mixer and routing controls, and on a chain add, remove,
+move, bypass or set an effect of ours. `listen_start_bounce` and
+`listen_render_mix` take the same list, for the whole song at full quality
+([`render.md`](render.md), "Trial changes").
 Omit it to measure the original. Both passes are exact even with
 `exact: false`. Limit a comparison to 14,400,000 frames (five minutes
 at 48 kHz).
@@ -681,6 +684,41 @@ from it is the engine's, is never saved, and isn't in a render.
 `follow` in a clip (`{"after_bars":4,"to":"next"}`) is what it does by itself.
 `clip_launch.record_clip {track, scene}` records on an armed track, and the take
 fills the slot in whole bars. In the window it's **Clips** in the View menu.
+
+## Checking the mix (`mix_check.check_mix`)
+
+`mix_check_check_mix {}` lists what in the mix is silent, doubled, left over or
+wrongly routed. It changes nothing. Each finding has `tracks` (ids), `what`,
+`why` it is listed, and sometimes `fix`: the actions that would put it right,
+for you to run or not.
+
+| `kind` | Found when |
+|---|---|
+| `solo_on` | a track is soloed |
+| `not_heard` | a track plays audio, and a mute, a fader all the way down, a muted folder, a VCA or a missing way out stops all of it |
+| `silenced_by_effects` | (listening) sound goes into a track's effects and nothing comes out: a gate that never opens |
+| `not_for_the_mix` | a track, or its folder, is named trigger, guide, click or cue and reaches the master |
+| `doubled` | one output of an instrument on two heard tracks, a send that adds a track again to where it already goes with no effect on the way, or one recording on two tracks at one time with no effects |
+| `cancelling` | (listening) a folder is 3 dB or more quieter than its tracks would be with nothing in common |
+| `sample_level` | a sampler's outputs arrive 6 dB or more apart, where its `.signalpreset` plays them at one level |
+| `key` | an effect listens to a key nothing feeds, or is fed one it doesn't listen to |
+| `held_by_automation` | an envelope in trim/read holds a fader 0.5 dB or a pan 5 % or more from where the control shows it, start to end |
+| `idle_effect` | one of our own effects is on and, as set, passes sound as it came: a mix of 0 %, a gain at 0 dB, a flat EQ |
+| `bypassed_effects` | effects are bypassed. Nothing is removed for you |
+
+- `{tracks: [3, 9]}`: only those and what's inside them.
+- `{listen: {from: 30, to: 50}}` renders that stretch (seconds, two minutes at
+  most) and adds the two kinds that take listening. Choose a part where
+  everything plays. Without it, `not_checked` says what was left out.
+- One that's meant: `script_state_set_script_state {section: "mix_check", key:
+  <the finding's key>, value: "intended"}`. It stays quiet from then on, saved
+  with the song; `{intended: true}` lists those too.
+- Not found: a level a *different* kit preset would give a sample, hosted
+  plug-ins that do nothing, a compressor that never reaches its threshold, and
+  cancelling between tracks of different folders.
+- In the app it's View › Mix Check (`command_toggle_mix_check {}`): the same
+  list, each finding's track gone to, marked as intended, or put right by its
+  press (a fix is one undo step). It listens to the time selected.
 
 ## Plug-ins and Signal on tracks
 

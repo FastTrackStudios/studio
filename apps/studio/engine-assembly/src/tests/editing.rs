@@ -1022,6 +1022,7 @@ fn quantized_prints_follow_the_source_cuts_through_playback_export_and_undo() {
                 range: render::Range::Span { from: 0., to: 8. },
                 ..Default::default()
             },
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

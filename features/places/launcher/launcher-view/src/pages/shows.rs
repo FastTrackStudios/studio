@@ -304,7 +304,8 @@ fn Meeting(
     on_press: EventHandler<Press>,
 ) -> Element {
     let sheets = use_sheets();
-    let plans = of.filter(|_| at.is_none() && use_editing().is_some());
+    let editing = use_editing();
+    let plans = of.filter(|_| at.is_none() && editing.is_some());
     let card = at.map(|at| home.setlists[at].clone());
     let have = card.as_ref().map_or(0, |card| card.songs);
     let title = match (date, today) {

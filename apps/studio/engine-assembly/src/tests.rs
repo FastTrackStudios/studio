@@ -53,6 +53,7 @@ mod midi_out;
 mod midi_record;
 mod midi_replug;
 mod missing_media;
+mod mix_check;
 mod no_allocation;
 mod note_effects;
 mod offline;
@@ -116,6 +117,7 @@ mod surface_meters;
 mod surfaces;
 mod taken_back;
 mod template;
+mod trial;
 mod tuning;
 mod video;
 mod video_capture;
@@ -224,6 +226,7 @@ fn compare_with_export(name: &str, engine: crate::Engine) {
                 },
                 ..Default::default()
             },
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

@@ -1,5 +1,5 @@
 {
-"version": "1.83",
+"version": "1.84",
 "contracts": {
 "account": {
  "actions": {
@@ -689,6 +689,7 @@
   "toggle_master_track": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_media_bay": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_metronome": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_mix_check": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.84"},
   "toggle_mixer": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_mixer_master": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_multi_tool": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.36"},
@@ -1958,6 +1959,15 @@
   "Span2": {"properties":{"high":{"format":"int64","type":"integer"},"low":{"format":"int64","type":"integer"}},"required":["low","high"],"type":"object"},
   "Span3": {"properties":{"high":{"format":"int32","type":"integer"},"low":{"format":"int32","type":"integer"}},"required":["low","high"],"type":"object"},
   "Spelling": {"enum":["Cbb","Cb","C","C#","C##","Dbb","Db","D","D#","D##","Ebb","Eb","E","E#","E##","Fbb","Fb","F","F#","F##","Gbb","Gb","G","G#","G##","Abb","Ab","A","A#","A##","Bbb","Bb","B","B#","B##"],"type":"string"}
+ }
+},
+"mix_check": {
+ "actions": {
+  "check_mix": {"effect":"reads","input":{"properties":{"intended":{"default":false,"type":"boolean"},"listen":{"anyOf":[{"$ref":"#/$defs/Span"},{"type":"null"}],"default":null},"tracks":{"default":[],"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":[],"type":"object"},"since":"1.84"}
+ },
+ "definitions": {
+  "Span": {"properties":{"from":{"format":"double","type":"number"},"to":{"format":"double","type":"number"}},"required":["from","to"],"type":"object"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
 },
 "mix_read": {

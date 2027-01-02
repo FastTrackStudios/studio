@@ -398,6 +398,8 @@ pub struct Engine {
     /// Renders and listens, offline, through a copy of the song
     /// (`render-engine` over [`mixdown::EngineMixdown`]).
     pub listening: render::ListeningRef,
+    /// What renders with trial changes are made by (`parts::trial`).
+    trials: render_engine::Trials,
     /// What gets a sleeping mix going again.
     pub(crate) wake: Arc<idle::Wake>,
     /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
@@ -1475,6 +1477,9 @@ fn start_output(
     }));
     let project: ProjectRef = Arc::new(Traced(session.clone()));
     let link = Arc::new(Mutex::new(LinkHost::default()));
+    let listening = render_engine::RenderEngine::new(mixdown.clone())
+        .with_jobs(jobs.clone())
+        .with_live_taps(live_taps.clone());
     let engine = Engine {
         #[cfg(target_os = "linux")]
         _code: (number == 0 && matches!(config.output, Output::SoundCard))
@@ -1489,11 +1494,8 @@ fn start_output(
         project,
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
-        listening: Arc::new(Traced(
-            render_engine::RenderEngine::new(mixdown.clone())
-                .with_jobs(jobs.clone())
-                .with_live_taps(live_taps.clone()),
-        )),
+        trials: listening.trials(),
+        listening: Arc::new(Traced(listening)),
         wake,
         live_taps,
         outgoing,
@@ -1744,6 +1746,7 @@ impl Engine {
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::Reference(_) => self.run_reference(&action, asked),
             Action::GainStaging(_) => self.run_gain_staging(&action, asked),
+            Action::MixCheck(query) => self.run_mix_check(query),
             Action::Review(_) | Action::ReviewRead(_) => self.run_review(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => {
                 self.run_hosting(&action, asked)

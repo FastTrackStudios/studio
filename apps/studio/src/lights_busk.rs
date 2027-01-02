@@ -992,26 +992,22 @@ pub fn use_window_ignition(screen: Screen) -> Signal<Busk> {
 }
 
 /// The window's busk for the launcher, its tabs `shown` or not told to the
-/// root (and not, once the launcher goes); Ignition of the launcher's own
-/// where nothing above it has one (a page mounted alone).
-pub fn use_shown(screen: Screen, shown: Memo<bool>) -> Signal<Busk> {
-    match try_use_context::<IgnitionShown>() {
-        Some(IgnitionShown(mut told, busk)) => {
-            use_effect(move || {
-                let now = shown();
-                if *told.peek() != now {
-                    told.set(now);
-                }
-            });
-            use_drop(move || {
-                if *told.peek() {
-                    told.set(false);
-                }
-            });
-            busk
+/// root (and not, once the launcher goes). The launcher is a panel of the
+/// window, so its root always has one.
+pub fn use_shown(shown: Memo<bool>) -> Signal<Busk> {
+    let IgnitionShown(mut told, busk) = use_context();
+    use_effect(move || {
+        let now = shown();
+        if *told.peek() != now {
+            told.set(now);
         }
-        None => use_ignition(screen, shown),
-    }
+    });
+    use_drop(move || {
+        if *told.peek() {
+            told.set(false);
+        }
+    });
+    busk
 }
 
 /// The phone desk while `shown`: its live parts ([`fill`]: the paired

@@ -94,6 +94,25 @@ pub struct PanelLibrary {
 }
 
 impl PanelLibrary {
+    /// `library`, read already, and its folders watched.
+    fn watching(library: Library) -> Self {
+        let library = Arc::new(RwLock::new(library));
+        Self {
+            reads: face_library::watch(&library, RELOAD),
+            library,
+            loads: false,
+            ..Self::loading()
+        }
+    }
+
+    /// `library`, read on a thread of its own from now on.
+    fn read_apart(library: impl FnOnce() -> Library + Send + 'static) -> Self {
+        let shared = Self::loading();
+        shared.wanted.ask_all();
+        face_library::load(library, &shared.library, &shared.wanted, &shared.reads, RELOAD);
+        shared
+    }
+
     fn deferred(start: fn() -> Library) -> Self {
         Self {
             start: Rc::new(std::cell::Cell::new(Some(start))),
@@ -295,34 +314,45 @@ pub(crate) fn use_held_tempo(mut held: Held) -> Held {
 /// a file in them changes: on a thread of its own ([`face_library::watch`]),
 /// this window's only told of it.
 pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
-    let library = use_hook(|| {
-        let library = Arc::new(RwLock::new(library()));
-        PanelLibrary {
-            reads: face_library::watch(&library, RELOAD),
-            library,
-            loads: false,
-            ..PanelLibrary::loading()
-        }
-    });
+    let library = use_hook(|| PanelLibrary::watching(library()));
     use_panel_library(library)
 }
 
 /// [`use_faces_provider`], `library` read on a thread of its own: the window
 /// is up at once, its panels' faces once they're there.
 pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> Faces {
-    let library = use_hook(|| {
-        let shared = PanelLibrary::loading();
-        shared.wanted.ask_all();
-        face_library::load(library, &shared.library, &shared.wanted, &shared.reads, RELOAD);
-        shared
-    });
+    let library = use_hook(|| PanelLibrary::read_apart(library));
     use_panel_library(library)
+}
+
+/// The faces installed above, as they are; with none there,
+/// [`use_faces_loading`].
+pub fn use_faces_here(library: impl FnOnce() -> Library + Send + 'static) -> Faces {
+    let above = use_hook(try_consume_context::<Faces>);
+    let library = use_hook(|| match &above {
+        Some(faces) => faces.library.clone(),
+        None => PanelLibrary::read_apart(library),
+    });
+    use_faces_of(library, above)
 }
 
 /// Start the background loader and folder watcher when a panel first
 /// needs a face. Windows without effects never read the factory.
 pub fn use_faces_on_demand(start: fn() -> Library) -> Faces {
     let library = use_hook(|| PanelLibrary::deferred(start));
+    use_panel_library(library)
+}
+
+/// [`use_faces_on_demand`] when `later`, [`use_faces_provider`] when not: as
+/// it was at the first render, one and the same hook either way.
+pub fn use_faces_from(library: fn() -> Library, later: bool) -> Faces {
+    let library = use_hook(|| {
+        if later {
+            PanelLibrary::deferred(library)
+        } else {
+            PanelLibrary::watching(library())
+        }
+    });
     use_panel_library(library)
 }
 
@@ -358,22 +388,35 @@ where
 }
 
 fn use_panel_library(library: PanelLibrary) -> Faces {
-    use_context_provider(Pictures::default);
+    use_faces_of(library, None)
+}
+
+/// `above` as it is; with none, `library` installed for what's below.
+fn use_faces_of(library: PanelLibrary, above: Option<Faces>) -> Faces {
+    let installs = above.is_none();
+    use_hook(|| installs.then(|| provide_context(Pictures::default())));
     let mut generation = use_signal(|| 0_u64);
     let shown = use_signal(|| true);
-    let faces = use_context_provider(|| Faces {
-        library: library.clone(),
-        generation,
-        instruments: Instruments {
-            profiles: Rc::default(),
-            shown,
-        },
+    let faces = use_hook(|| {
+        above.unwrap_or_else(|| {
+            provide_context(Faces {
+                library: library.clone(),
+                generation,
+                instruments: Instruments {
+                    profiles: Rc::default(),
+                    shown,
+                },
+            })
+        })
     });
     // Told by the thread that reads it: a panel waiting for its look has it
     // in the next frame.
     use_future(move || {
         let reads = library.reads.clone();
         async move {
+            if !installs {
+                return;
+            }
             let mut seen = 0;
             loop {
                 seen = reads.past(seen).await;

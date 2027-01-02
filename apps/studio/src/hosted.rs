@@ -29,9 +29,7 @@ pub fn Hosted(props: HostedProps) -> Element {
     // The window's size as the platform measures it, resized or not: what
     // the screen lays an ultrawide out by (the mixer beside the arrangement).
     let viewport: Option<app_shell::ui::ViewportSize> = try_use_context();
-    if let Some(app_shell::ui::ViewportSize(size)) = viewport {
-        use_context_provider(|| crate::screen::Viewport(size));
-    }
+    use_hook(|| viewport.map(|app_shell::ui::ViewportSize(size)| provide_context(crate::screen::Viewport(size))));
     // A phone-sized window draws no title bar: a phone has none, and every
     // pixel of height is the page's.
     // A narrow desktop Session still needs its transport. The bar
@@ -57,9 +55,7 @@ pub fn Hosted(props: HostedProps) -> Element {
     let shows_songs = !crate::studio::BESIDE_THE_ARRANGEMENT.contains(&props.platform.screenset.as_str());
     // The menu bar's picks go to the main window.
     #[cfg(feature = "window")]
-    if props.window == WindowId::main() {
-        crate::menus::use_menu_target(&screen);
-    }
+    crate::menus::use_menu_target(&screen, props.window == WindowId::main());
     // Every dropdown in the window, the platform's own menu (a Mac's).
     #[cfg(feature = "window")]
     crate::menus::use_native_menus(props.window.clone());
