@@ -336,7 +336,8 @@ impl WebEngine {
                     .project
                     .apply(&action)
                     .map_err(|why| Refused::Project { why: why.to_string() })?;
-                self.load(next)
+                // The song goes on as it's heard, mastered or not.
+                self.take(next)
             }
             Command::Transport(action) => {
                 // A locate while playing: what the players read first there,
@@ -468,7 +469,6 @@ impl WebEngine {
     ///
     /// The graph refused what the project describes.
     pub fn load(&mut self, project: ProjectState) -> Result<(), Refused> {
-        self.project = project;
         // Another song starts as its mix.
         if self.mastering.is_some() {
             self.mastering = Some(false);
@@ -476,6 +476,12 @@ impl WebEngine {
                 mastered.hear(false);
             }
         }
+        self.take(project)
+    }
+
+    /// `project` played from now on.
+    fn take(&mut self, project: ProjectState) -> Result<(), Refused> {
+        self.project = project;
         self.follow().map_err(|why| Refused::Graph { why: why.to_string() })?;
         self.decode_unless_playing();
         Ok(())

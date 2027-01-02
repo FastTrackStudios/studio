@@ -165,6 +165,8 @@ fn it_is_saved_with_the_song_and_is_the_mix_again_when_opened() {
     let engine = song(dir.path());
     add_limiter(&engine);
     call(&engine, json!({ "action": "mastering.hear_mastering", "mastering": true })).unwrap();
+    call(&engine, json!({ "action": "mixer.set_mute", "id": "master", "muted": false })).unwrap();
+    assert!(engine.mastering_heard().unwrap().on, "an edit leaves it as it's heard");
     let wanted = engine.project.state().effects.chain(effect_chains::Owner::Mastering).cloned();
     assert!(wanted.is_some());
     engine.save().expect("saved");

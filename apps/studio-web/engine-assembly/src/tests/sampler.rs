@@ -165,6 +165,12 @@ fn a_song_is_heard_with_its_mastering_at_the_mixs_loudness() {
         engine.load(project.clone()).unwrap();
         engine.install_instrument("tones", std::fs::read(&pack).unwrap()).unwrap();
         engine.command(Command::Mastering(on)).unwrap();
+        // An edit while it's heard so leaves it so.
+        let unmute = mixer::MixerAction::SetMute {
+            id: mixer::StripId::MASTER,
+            muted: false,
+        };
+        engine.command(Command::Project(unmute.into())).unwrap();
         let sound = playing(&mut engine, 1.0);
         let louder = engine.report().mastering_louder_db;
         engine.load(project.clone()).unwrap();

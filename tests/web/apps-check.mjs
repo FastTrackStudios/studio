@@ -432,7 +432,13 @@ async function run() {
     if (!(await js(playing))) await page("Runtime.evaluate", { expression: `document.querySelector("${play}")?.click()`, userGesture: true });
     check(`${tag}: it plays`, (await until(playing, 5000)) === true);
     const words = `document.querySelector("[data-touch-mastering] small")?.innerText`;
-    check(`${tag}: its loudness is measured as it plays`, (await until(`/ dB |As loud as/.test(${words})`, 30000)) === true, `${await js(words)}, engine ${await js(`document.documentElement.dataset.engine`)}`);
+    // The made-up song sounds for its first four seconds only: played again
+    // from its start until the engine has caught some of it.
+    const back = label === "desktop" ? "[data-title-button=back]" : "[data-touch=back]";
+    for (let times = 0; times < 6 && !(await until(`/ dB |As loud as/.test(${words})`, 5000)); times++) {
+      for (let sections = 0; sections < 4; sections++) await press(back);
+    }
+    check(`${tag}: its loudness is measured as it plays`, (await js(`/ dB |As loud as/.test(${words})`)) === true, `${await js(words)}, engine ${await js(`document.documentElement.dataset.engine`)}`);
     await shot(`${app.name}-${label}-mastering`);
     await js(`${hear}?.click()`);
     check(`${tag}: and without it again`, (await until(`${section} === "false"`, 5000)) === true);
