@@ -1593,6 +1593,8 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `reference.set_level` | changes | engine |
 | `reference.choose` | changes | engine |
 | `reference.match` | changes | engine |
+| `mastering.hear_mastering` | changes | engine |
+| `mastering.swap_mastering` | changes | engine |
 | `gain_staging.match_loudness` | changes | engine |
 | `hand.go` | changes | engine |
 | `hand.back` | changes | engine |

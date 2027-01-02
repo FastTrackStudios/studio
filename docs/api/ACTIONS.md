@@ -2145,6 +2145,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `choose` | Compare with `track`; left out, with the song's own reference tracks. | changes | `track`? | 1.0 |
 | `match` | Bring the reference to the mix's loudness: both measured from `from` to `to` seconds (left out, the whole song). | changes | `from`?, `mix_lufs`?, `to`? | 1.0 |
 
+## mastering
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `hear_mastering` | Play the song through its mastering section (`true`), turned down to the mix's loudness, or the mix alone (`false`). | changes | `mastering` | 1.85 |
+| `swap_mastering` | Hear the other one. | changes |  | 1.85 |
+
 ## gain_staging
 
 | action | does | effect | takes | since |
