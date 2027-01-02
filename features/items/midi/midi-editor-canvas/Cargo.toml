@@ -32,3 +32,7 @@ web-canvas.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
+
+[dev-dependencies]
+# What every platform's adapter does with the accessibility tree.
+accesskit_consumer.workspace = true

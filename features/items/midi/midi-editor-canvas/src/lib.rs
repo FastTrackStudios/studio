@@ -1376,6 +1376,57 @@ mod tests {
         assert_eq!(shown[5].label, "F4, bar 2 beat 2");
     }
 
+    /// A note played twice at once is one key here: a client still takes the
+    /// page and reaches both.
+    #[test]
+    fn a_doubled_note_is_read_twice() {
+        let mut sheet = sheet(4);
+        let doubled = sheet.notes[0].clone();
+        sheet.notes.insert(1, doubled);
+        let camera = Camera {
+            zoom: 80.0,
+            row: 12.0,
+            left: 0.0,
+            top: 84.0,
+        };
+        let read = read_by_a_client(accessible(&sheet, &camera, (1280.0, 760.0)));
+        let both = read.iter().filter(|label| *label == "C4, bar 1 beat 1").count();
+        assert_eq!(both, 2, "{read:?}");
+    }
+
+    /// A page that draws `children`, read as a platform's adapter reads it
+    /// (it panics on a tree that isn't one): the labels a client reaches.
+    fn read_by_a_client(children: Vec<blitz_dom::AccessibleChild>) -> Vec<String> {
+        struct Draws(Vec<blitz_dom::AccessibleChild>);
+        impl blitz_dom::Widget for Draws {
+            fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+                self.0.clone()
+            }
+        }
+        let mut document = blitz_dom::BaseDocument::new(blitz_dom::DocumentConfig::default());
+        let root = document.root_node().id;
+        let mut edit = document.mutate();
+        let shown = || blitz_dom::Attribute {
+            name: blitz_dom::qual_name!("style"),
+            value: "display:block".into(),
+        };
+        let html = edit.create_element(blitz_dom::qual_name!("html"), vec![shown()]);
+        let canvas = edit.create_element(blitz_dom::qual_name!("div"), vec![shown()]);
+        edit.append_children(html, &[canvas]);
+        edit.append_children(root, &[html]);
+        drop(edit);
+        document.resolve(0.0);
+        document.set_custom_widget(canvas, Box::new(Draws(children)));
+        let tree = accesskit_consumer::Tree::new(document.build_accessibility_tree(), true);
+        let mut labels = Vec::new();
+        let mut left = vec![tree.state().root()];
+        while let Some(node) = left.pop() {
+            left.extend(node.children());
+            labels.extend(node.label());
+        }
+        labels
+    }
+
     #[test]
     fn the_sizes_of_its_parts_are_the_pack_s() {
         let pages = Pages::fts();

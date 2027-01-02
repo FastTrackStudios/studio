@@ -43,6 +43,8 @@ fontique.workspace = true
 web-canvas.workspace = true
 
 [dev-dependencies]
+# What every platform's adapter does with the accessibility tree.
+accesskit_consumer.workspace = true
 # The instanced shader checked as wgpu checks it, with no GPU (instanced.rs).
 naga = { version = "30", features = ["wgsl-in"] }
 # Pictures compared on the CPU: an item drawn from its fitted page against

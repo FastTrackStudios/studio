@@ -10141,7 +10141,9 @@ pub fn ArrangementHere(
     });
     let (pointing, scrolling, opening) = (screen.clone(), screen.scroll, screen.clone());
     // The full track panel's width: the pack's track panel row as it drew it.
-    let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
+    // The look is read either way: `tcp` comes and goes with the window's width.
+    let look = theme::current::use_look();
+    let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&look));
     // Whether the transport plays: the arrangement's play cursor glides only then.
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
