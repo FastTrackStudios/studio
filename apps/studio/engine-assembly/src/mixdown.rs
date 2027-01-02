@@ -988,6 +988,33 @@ fn song_of(state: &ProjectState, session: Option<PathBuf>, media: String) -> Son
     }
 }
 
+/// The file at `path` (from `folder`, or whole), interleaved stereo at `rate`.
+fn sound_file(folder: &Path, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+    use media::MediaStore as _;
+    let best = media_store::Quality::Best;
+    let store = media_store::FileStore::new(time::SampleRate::constant(rate)).qualities(best, best);
+    store.set_folder(folder.to_string_lossy().into_owned());
+    let id = media::MediaId::from(path);
+    let unread = |why: media::MediaError| format!("{path}: {why}");
+    // Its header first: an hour of sound isn't decoded to be refused.
+    let header = store.read(id.clone()).map_err(unread)?;
+    let seconds = header.frames() as f64 / f64::from(header.rate().max(1));
+    if seconds > render::MAX_SOUND_S {
+        return Err(format!(
+            "{path} is {:.0} minutes long: at most {:.0}",
+            seconds / 60.0,
+            render::MAX_SOUND_S / 60.0
+        ));
+    }
+    if !(1..=2).contains(&header.channels()) {
+        return Err(format!("{path} has {} channels: compare a mono or stereo file", header.channels()));
+    }
+    store.load(id.clone()).map_err(unread)?;
+    let audio = store.audio(id).ok_or_else(|| format!("{path}: nothing was read"))?;
+    let (left, right) = (audio.channel(0), audio.channel(audio.channel_count() - 1));
+    Ok(left.iter().zip(right).flat_map(|(l, r)| [*l, *r]).collect())
+}
+
 impl Mixdown for EngineMixdown {
     fn rate(&self) -> u32 {
         self.config.rate.hz()
@@ -1018,6 +1045,12 @@ impl Mixdown for EngineMixdown {
     fn soloed(&self) -> bool {
         let state = self.project.state();
         !matches!(state.mixer.solo_mode, mixer::SoloMode::Pfl | mixer::SoloMode::Afl) && state.mixer.soloing()
+    }
+
+    /// Any file the app plays, in a store of its own (nothing loaded into
+    /// playback's).
+    fn sound_file(&self, path: &str, rate: u32) -> Result<Vec<f32>, String> {
+        sound_file(Path::new(&self.song().folder), path, rate)
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {

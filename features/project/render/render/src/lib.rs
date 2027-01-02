@@ -866,6 +866,9 @@ pub use self::analysis::*;
 mod trace;
 pub use self::trace::*;
 
+mod sound;
+pub use self::sound::*;
+
 mod mixdown;
 pub use self::mixdown::*;
 

@@ -145,6 +145,39 @@ Mute is read and solo isn't: it's the way the mix is. In the window: a strip's
 chain menu, **EQ and level to the master…**, which follows the song as it is
 edited, and its automation second by second.
 
+**Compare an export with the mix, or with another file.** Call
+`listen_compare_sounds` (`listen.compare_sounds`) with the file as `b`; `a`
+is the song unless given:
+
+```json
+{"b": {"file": {"path": "Renders/Song.wav"}}}
+{"a": {"file": {"path": "Renders/Master 1.wav"}}, "b": {"file": {"path": "Renders/Master 2.wav"}}}
+```
+
+It finds where one lies in the other, to the sample, and holds them together
+at the same loudness. Every change is from `a` to `b`. Read `findings` and
+`warnings` first: they are in words ("Chorus: hits 4.5 dB flatter, mids 1.6 dB
+up"). A warning is an export whose hits moved 3 dB or more, or a range of its
+tone 2 dB or more. Then `whole` and each of the `sections`:
+
+- `loudness` as each is (LUFS, dBTP), and `level_db`: how much a section was
+  pushed forward or held back against the rest.
+- `thirds_db` (at `thirds_hz`) and `ranges`: the change in tone, dB, each
+  stretch at its own loudness.
+- `punch_db`: how far the middle hit's peak stands above the level 400 ms
+  around it, in dB, and how that changed. Negative is flatter. Hits are found
+  by their attack, so a soft entry isn't one.
+- `width` (side over mid), `correlation`, and `mono_db`: what's lost folded to
+  mono, in LU.
+
+`span` (seconds of the song) compares one stretch, quicker. With two files the
+sections are the open song's, counted from `a`'s `from` (0 unless given); pass
+`"sections": false` for files of another song. Two different recordings
+(`same_recording` false) are compared overall only: tone, width and punch, and
+never warned of. Files are mono or stereo, up to 30 minutes: WAV, AIFF, FLAC,
+MP3, AAC or Ogg. A reference is for judging by. Nothing here changes the song,
+and nothing makes a mix follow a reference's curve.
+
 **Rendering.** `listen_start_render` starts a render in the background and
 `listen_read_render` reads its progress and each file's numbers (peak,
 clips, LUFS-M, LUFS-S, LUFS-I, LRA) as it goes: what the Render window
