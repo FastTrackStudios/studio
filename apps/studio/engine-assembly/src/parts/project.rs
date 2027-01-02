@@ -666,7 +666,7 @@ fn answer_of(outcome: &EditOutcome) -> serde_json::Value {
 
 /// A project as the editor reads it: each track's lanes, its regions as
 /// the sections a `where` names.
-fn song_of(state: ProjectState) -> editing::Song {
+pub(super) fn song_of(state: ProjectState) -> editing::Song {
     editing::Song {
         lanes: state
             .compings

@@ -1,4 +1,4 @@
-# Every action, version 1.81
+# Every action, version 1.82
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1812,7 +1812,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `listen` | LISTEN (and LISTEN_BLOCK: a block's two points). | reads |  | 1.0 |
-| `listen_hits` | LISTEN_HITS. | reads |  | 1.0 |
+| `listen_hits` | A drum's hits cut out of the mix where they play, at the drum's folder (`sum`) and at each mic: level, attack, and how long the low note, the body and the attack each ring, ms to 20 dB down, followed for up to 8 s but never into the next hit. | reads |  | 1.0 |
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `compare` | Compare a proposed mix on an offline copy. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
