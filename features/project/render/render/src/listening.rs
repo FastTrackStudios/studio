@@ -1261,9 +1261,18 @@ pub struct Compare {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ListenAction {
-    /// LISTEN (and LISTEN_BLOCK: a block's two points).
+    /// Render a stretch, a few seconds at best, and measure each point: a track
+    /// before its effects, between any two, after them, or after its fader.
+    /// Per point: loudness, true peak, crest, level per octave, width and
+    /// correlation, and what compressors and gates did. Name all the points
+    /// in one call: they're heard together. `solo` hears tracks alone.
     Listen(Listen),
-    /// Compare a proposed mix on an offline copy.
+    /// Whether a change helps: a stretch before and after `change`, both at
+    /// the same loudness. The edits are tried on a copy, so the song, its
+    /// history and what plays stay as they are. `span` is in seconds, bars,
+    /// markers or sections, five minutes at most; `source` hears one point,
+    /// or some tracks alone. With no change it measures the stretch as it
+    /// is. Both passes render from the song's start.
     Compare(Compare),
     /// What's between tracks' sounds and the master, added up, read off the
     /// song at one time: every gain (trim, EQ output, sends, faders with
@@ -1291,11 +1300,21 @@ pub enum ListenAction {
     ListenHits(ListenHits),
     /// LISTEN_ALIGN, without `apply`.
     AlignMics(AlignMics),
-    /// MIX_MEASURE (and `balance`, by [`balance`]).
+    /// Render a stretch of the whole mix and measure each of `tracks`, and
+    /// the master: loudness (LUFS), true peak (dBTP), crest and spectrum,
+    /// after the fader unless `post_fader` is false. A section answers
+    /// sooner than the song.
     MeasureMix(MeasureMix),
-    /// AUTOMATION_SECTIONS.
+    /// Each of the song's sections (its regions): how loud, whether it's one
+    /// of the loud ones, and whether it's sung. Read from the recordings at
+    /// their faders, without effects: a picture of the arrangement, not a
+    /// meter's reading.
     MeasureSections,
-    /// LISTEN_RENDER.
+    /// Write what's heard at each point over a stretch to a file of its own,
+    /// for a person to listen to: 48 kHz, 32-bit float, stereo WAV, with its
+    /// loudness. `master` names a file for the whole mix from the same pass.
+    /// Only the tracks heard at a point are played, so a short stretch takes
+    /// seconds even late in a large song.
     RenderPoints(RenderPoints),
     /// Renders files and answers once they're written, which takes minutes
     /// for a long song: [`ListenAction::StartRender`] answers at once and

@@ -377,7 +377,8 @@ test -p workflows` for its page.
 
 | Prompt | The calls, in order |
 |---|---|
-| `mix-a-song {song, brief}` | `studio_use_song` → `read_get_project` → `mix_snapshot_take_snapshot` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_layer`, `effects_add_block`, `plugin_query_describe_effect`, `effect_settings_set_effect_settings`, `effects_bypass_block`, `listen_listen`, `mix_variants_*` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` |
+| `mix-a-song {song, brief}` | which tool answers which question, the steps that come back (both below), then `studio_use_song` → `mix_snapshot_take_snapshot` → `mix_check_check_mix` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_block`, `plugin_query_describe_effect`, `effect_settings_set_effect_settings`, each tried with `listen_compare` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` → `project_file_check_saved_session` |
+| `master-a-song {song, brief}` | `effects_read_get_chain {owner: "master"}` → the chain as a list of edits, tried with `listen_compare` → `listen_start_bounce {versions}`: the plain mix and the master in one export → `listen_compare_sounds` of the two at the same loudness → only then handed over |
 | `answer-comments {song}` | `review_read_list_comments` → `mix_snapshot_take_snapshot` → for each: `listen_measure_mix` over its range, the change, `listen_measure_mix` again → `review_reply` → `project_file_save_session` → `review_read_wait_for_comments` |
 | `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`listen_align_mics` on the times the hits play now, its answer in the track's `align` block; never `item_slip_item` on an edited kit) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
 | `edit-drums {song, feel}` | open the song → `edit_set_up_kit` → `edit_detect`, `editing_set_detect_settings` per drum → `edit_read_judge` (timing before) → `edit_read_preview` (what it would do, nothing changed) → `edit_quantize_events` (all mics cut alike, one undo step) → `edit_read_judge` (timing after, the places to listen to, worst first), `edit_place`, `edit_fix`, `editing_mark_events` → `project_file_save_session` or `project_export_export_project` |
@@ -385,6 +386,36 @@ test -p workflows` for its page.
 | `tune-a-vocal {song, track, brief}` | `tuner_analyse_takes {items}` → `tuning_read_list_tuned_notes`, `tuning_read_propose_tuning {id, snap}` → `tuning_snap_tuned_notes` (the doubtful notes stay), `tuning_set_tuned_pitch`, `_drift`, `_vibrato` → `tuning_read_measure_tuning` → `tuning_bypass_tuning`, `tuner_render_tuned_take` → save. [`tuning.md`](tuning.md) |
 | `prep-a-setlist {setlist, brief}` | `read_get_setlist`, `read_get_setlist_problems` → `setlist_add_entry`, `_move_entry`, `_remove_entry` → `setlist_set_entry_key` (a `{root, minor, sharps}`), `_arrangement`, `_notes`, `_transition` (`segue` / `stop`) → per song the guide (`read_get_project`: Guide, Click and Cues tracks, `tempo`, `marks`; `transport_set_metronome`) → `perform_open_setlist` |
 | `update-chart-and-lyrics {song, setlist, change}` | open the song (`perform_open_setlist {from}`) → `read_get_chart`, `read_get_chart_at` → `chart_set_lyric {bar, words}`, `chart_name_section {section, name}` (from 1), `chart_set_key`, `chart_set_chord`…, or the whole Keyflow text `chart_set_chart_text` / `song_chart_set_chart` → `history_undo` → save |
+
+### Which tool answers which question
+
+| Question | Call |
+|---|---|
+| Is anything silent, doubled, left over or wrongly routed? | `mix_check_check_mix {listen}` |
+| Did that change help, or would it? | `listen_compare {span, change}`: on a copy, at the same loudness |
+| What does this drum sound like, and how long does it ring? | `listen_listen_hits {sum, of}`, with `change` for before and after |
+| Where in the chain does it go wrong? | `listen_listen {points, span}`, every point in one call |
+| Why is it so loud, or so bright? | `listen_trace_sound {tracks, at}`: every gain and EQ on its way, added up |
+| How loud are these tracks, and the mix? | `listen_measure_mix {span, tracks}` |
+| How does it compare with the reference, the last export, the master? | `listen_compare_sounds {a, b}` |
+| Can a person hear it? | `listen_render_points {points, span, master}`; ten seconds: `listen_compare {inline: true}` |
+
+Steps that come back, without a script:
+
+- **A folder's effects, only what matters:** `read_get_tracks`,
+  `effects_read_list_chains`, then `plugin_query_list_effect_parameters {slot,
+  changed: true}` for each block: what isn't at its default.
+- **A few tracks over a section:** `listen_compare` with `source: {hears:
+  "solo", tracks}` and no `change`. Its `span` takes sections by name; the
+  other listens take seconds.
+- **One change, one undo:** `batch {label, calls: [{name, args}]}`: all of them
+  or, when one is refused, none. An `{action, …}` of a `change` is `{name:
+  action, args: {…}}` there.
+- **Save and check:** `project_file_save_session`, `project_file_read_get_song_file`
+  for the path, `project_file_check_saved_session {path}`.
+
+What mixes have taught is in the `session-mixing` and `drum-mixing` skills, not
+here.
 
 ### Mix-prep, step by step (as run on an album, 2026-12-24)
 
