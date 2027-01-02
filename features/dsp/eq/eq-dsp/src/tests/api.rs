@@ -464,3 +464,63 @@ fn the_output_gain_turned_makes_no_step() {
     assert!(step < 0.01, "a step of {step}");
     assert!((last - 0.05).abs() < 1e-4, "{last}");
 }
+
+/// What a stage says it does is what it does to an impulse, in the
+/// parametric engine and in each hardware model: 3 dB and 9 dB there, and
+/// every other model's low boost.
+#[test]
+fn a_stages_curve_is_what_it_does_to_a_sound() {
+    use eq::id;
+    let hz = [40.0, 100.0, 200.0, 1_000.0, 5_000.0];
+    let set = |pairs: &[(String, f64)]| {
+        let mut values = stage::Values::default();
+        for (id, value) in pairs {
+            values.0[eq::position(id).unwrap()] = *value;
+        }
+        values
+    };
+    let band = |id: &str, n: usize, value: f64| (eq::band_id(id, n), value);
+    let of = |id: &str, value: f64| (id.to_owned(), value);
+    let sounds = [
+        set(&[
+            band(id::BAND_ON, 2, 1.0),
+            band(id::BAND_FREQ, 2, 100.0),
+            band(id::BAND_GAIN, 2, 9.0),
+            band(id::BAND_GAIN, 0, -3.0),
+        ]),
+        // (Its dial barely moves anything in the first half.)
+        set(&[
+            of(id::MODEL, 1.0),
+            of(id::PULTEC_EQ_IN, 1.0),
+            of(id::PULTEC_LOW_FREQ, 3.0),
+            of(id::PULTEC_LOW_BOOST, 12.0),
+        ]),
+        set(&[
+            of(id::MODEL, 2.0),
+            of(id::NEVE_EQ_IN, 1.0),
+            of(id::NEVE_LOW_FREQ, 2.0),
+            of(id::NEVE_LOW_GAIN, 6.0),
+        ]),
+        set(&[of(id::MODEL, 3.0), of(id::API_EQ_IN, 1.0), of(id::API_LOW_GAIN, 6.0)]),
+    ];
+    for values in sounds {
+        let curve = stage::curve_db(&values, 48_000.0, &hz);
+        let mut insert = stage::stage(&values, 48_000_u32, 48_000);
+        // Small enough that no model's drive bends it.
+        let (mut left, mut right) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+        (left[0], right[0]) = (1e-4, 1e-4);
+        insert.process(&mut left, &mut right);
+        let model = values.model();
+        for (hz, says) in hz.iter().zip(&curve) {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (n, x) in left.iter().enumerate() {
+                let (sin, cos) = (std::f64::consts::TAU * hz * n as f64 / 48_000.0).sin_cos();
+                re += x * cos;
+                im += x * sin;
+            }
+            let does = 20.0 * (re.hypot(im) / 1e-4).log10();
+            assert!((does - says).abs() < 0.1, "model {model} at {hz} Hz: says {says}, does {does}");
+        }
+        assert!(curve.iter().any(|db| *db > 1.0), "model {model}: {curve:?}");
+    }
+}

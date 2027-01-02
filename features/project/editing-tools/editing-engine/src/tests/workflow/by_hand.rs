@@ -367,6 +367,47 @@ fn a_placed_stroke_detected_again_is_kept_where_the_hand_put_it() {
     assert!((plays_now - to).abs() < 1e-6, "put at {to}, plays at {plays_now}");
 }
 
+/// How strong a hit plays is the hand's: kept when every hit is found again,
+/// gone when it's asked for the measured one.
+#[test]
+fn a_strength_set_by_hand_is_kept_when_hits_are_detected_again() {
+    let (song, engine) = on_the_grid();
+    let id = stroke(&song, 3.0);
+    let strength = |song: &Song| {
+        let group = group(song);
+        let strikes = editing::strength::strikes(&song.playing(&group), &group);
+        strikes
+            .iter()
+            .find(|strike| (strike.at - 3.0).abs() < 0.02)
+            .expect("it plays")
+            .strength()
+    };
+    let set = |change| EditRequest::SetStrength {
+        group: GROUP,
+        ids: vec![id.clone()],
+        place: Where::everywhere(),
+        classes: Vec::new(),
+        change,
+    };
+    let was = strength(&song);
+    let (soft, ..) = run(&engine, &song, set(editing::StrengthChange::To { velocity: 33 }));
+    assert_eq!(strength(&soft), 33);
+    assert_eq!(soft.items, song.items, "the recording is as it was");
+    for all_takes in [false, true] {
+        let detect = EditRequest::Detect {
+            group: GROUP,
+            span: None,
+            classes: Vec::new(),
+            all_takes,
+            settings: editing::DetectPatch::default(),
+        };
+        let (found, ..) = run(&engine, &soft, detect);
+        assert_eq!(strength(&found), 33, "found again, all takes: {all_takes}");
+    }
+    let (back, ..) = run(&engine, &soft, set(editing::StrengthChange::Measured));
+    assert_eq!(strength(&back), was);
+}
+
 /// Where `id` was recorded.
 fn recorded(song: &Song, id: &editing::EventId) -> f64 {
     group(song).event(id).unwrap().at

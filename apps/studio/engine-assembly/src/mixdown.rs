@@ -136,6 +136,7 @@ impl EngineMixdown {
 }
 
 /// A song as it was at one moment: a [`Mixdown`] nothing changes.
+#[derive(Clone)]
 pub(crate) struct SongAsItWas {
     device_busy: Arc<dyn Fn() -> bool + Send + Sync>,
     pub(crate) alerts: Arc<failures::Alerts>,
@@ -1060,6 +1061,10 @@ impl Mixdown for EngineMixdown {
         crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
     }
 
+    fn trace(&self, asked: &render::TraceSound) -> Result<render::SoundTraced, render::ListenError> {
+        crate::sound_path::traced(&self.project.state(), asked)
+    }
+
     fn soloed(&self) -> bool {
         let state = self.project.state();
         !matches!(state.mixer.solo_mode, mixer::SoloMode::Pfl | mixer::SoloMode::Afl) && state.mixer.soloing()
@@ -1094,6 +1099,10 @@ impl Mixdown for SongAsItWas {
 
     fn song(&self) -> SongNow {
         song_of(&self.state, self.session.clone(), self.media.clone())
+    }
+
+    fn trace(&self, asked: &render::TraceSound) -> Result<render::SoundTraced, render::ListenError> {
+        crate::sound_path::traced(&self.state, asked)
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {

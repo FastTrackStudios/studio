@@ -638,6 +638,9 @@ pub struct Hit {
     pub unsure: bool,
     pub selected: Option<peniko::Color>,
     pub ghost: bool,
+    /// How strong it plays, 0 to 1, where that's drawn: a tick across its
+    /// line that high.
+    pub strength: Option<f64>,
 }
 
 /// A zone over the row, or a changed playback rate at its foot.

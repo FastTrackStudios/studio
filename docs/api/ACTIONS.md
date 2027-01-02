@@ -1,4 +1,4 @@
-# Every action, version 1.79
+# Every action, version 1.83
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -664,7 +664,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `delete` | Take events' sound out: their slice cut out, the slice before drawn on. | destroys | `group`, `ids` | 1.0 |
 | `remove_span` | Take a stretch out of some (or every) track's edit lane: cut at both ends, 2 ms fades. | destroys | `group`, `span`, `tracks`? | 1.0 |
 | `fill_gaps` | Fill the silences an edit left where the recording sounds, on every track alike: a short one by the slice after reaching back into its ring, a longer one by the ring before it drawn out or played on. | changes | `group`, `where`? | 1.0 |
+| `put_back` | Put the clips that were moved since the edit back where it had them (`edit_read.moved_clips` lists them): all of them, or those over `span`, seconds, and those that went `by_ms`, as a stretch in that list says. | changes | `by_ms`?, `group`, `span`? | 1.81 |
+| `lock_in_place` | The edit is finished: every track of the group locked, so no drag, nudge, cut or quantize moves anything on it. | changes | `group`, `locked`? | 1.81 |
 | `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
+| `set_strength` | How strong hits play their samples, 1 to 127: `to` a strength, `by` some more or less, `even` them out towards their own drum's middle by a percentage, or back to what was `measured`. | changes | `change`, `classes`?, `group`, `ids`?, `where`? | 1.83 |
 | `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
 | `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
 | `events_to_notes` | Write the events as MIDI, each class on its note, on `track`. | changes | `classes`?, `group`, `track` | 1.0 |
@@ -736,6 +739,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
 | `no_hit` | The markers with no hit under them: where none of its class's mics hears a stroke begin. | reads | `group`, `limit`?, `span`? | 1.0 |
+| `moved_clips` | The clips that are no longer where the edit put them: how many, the stretches that went together and how far in ms (early is negative), and each clip. | reads | `group`, `limit`?, `span`? | 1.81 |
 | `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
@@ -1809,10 +1813,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `listen` | LISTEN (and LISTEN_BLOCK: a block's two points). | reads |  | 1.0 |
-| `listen_hits` | LISTEN_HITS. | reads |  | 1.0 |
+| `listen_hits` | A drum's hits cut out of the mix where they play, at the drum's folder (`sum`) and at each mic: level, attack, and how long the low note, the body and the attack each ring, ms to 20 dB down, followed for up to 8 s but never into the next hit. | reads |  | 1.0 |
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `compare` | Compare a proposed mix on an offline copy. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
+| `trace_sound` | What's between tracks' sounds and the master, added up, read off the song at one time: every gain (trim, EQ output, sends, faders with their automation, folders and buses) and one curve of every EQ on the way, with each one's share; the other layers of the same drum beside it, and the ranges several EQs boost or cut together. | reads | `alone`?, `at`?, `tracks` | 1.80 |
 | `compare_sounds` | Two of the song, an export and any sound file, lined up in time and at the same loudness: what differs in words first, then loudness, tone in thirds of an octave, width, mono and punch (how far the hits stand out), overall and in each section. | reads | `a`?, `b`, `sections`?, `span`? | 1.76 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |

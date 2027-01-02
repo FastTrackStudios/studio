@@ -372,6 +372,8 @@ pub struct Screen {
     pub(crate) versions: Signal<bool>,
     pub(crate) matched: Signal<crate::versions::Preview>,
     pub insert_panel: Signal<Option<effect_chains::Owner>>,
+    /// The track whose way to the master is shown.
+    pub sound_path: Signal<Option<track::TrackId>>,
     pub alternates: Signal<std::collections::BTreeMap<effect_chains::Owner, signal::Chain>>,
     pub mixer_layouts: Signal<crate::mixer_layout::Layouts>,
     pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
@@ -890,6 +892,7 @@ impl Screen {
             versions: Signal::new(false),
             matched: Signal::new(Default::default()),
             insert_panel: Signal::new(None),
+            sound_path: Signal::new(None),
             alternates: Signal::new(Default::default()),
             mixer_layouts: Signal::new(Default::default()),
             mixer_scope: Signal::new(None),
@@ -1749,6 +1752,7 @@ impl Screen {
         self.mixer_layouts.clone().write().clear();
         self.send_faders.clone().set(None);
         self.insert_panel.clone().set(None);
+        self.sound_path.clone().set(None);
         self.print_path.clone().set(None);
         self.level_preview.clone().set(None);
         self.comp_report.clone().set(None);
@@ -6587,6 +6591,7 @@ pub fn App() -> Element {
             crate::recorded_tempo::Window {open:recorded_tempo}
             ItemEffectsHere {}
             crate::insert_compare::Window {}
+            crate::sound_path::Window {}
             crate::versions::Window {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
@@ -10520,6 +10525,8 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     let versions = use_callback(move |_| versions_screen.run_command(key_bindings::Command::MixVersions));
     let comparing = screen.clone();
     let compare = use_callback(move |owner| comparing.run_action(crate::insert_compare::action(owner, mixer::view::InsertOperation::Show)));
+    let mut sound_path = screen.sound_path;
+    let trace = use_callback(move |track| sound_path.set(Some(track)));
     let filter = screen.clone();
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
@@ -10542,6 +10549,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         print_path: try_consume_context::<timeline_view::PrintPath>().map(|v| v.0),
         versions: Some(versions),
         compare: Some(compare),
+        trace: Some(trace),
         scope: Some(screen.mixer_scope.into()),
         show_only: Some(show_only),
         refused: screen.refused,

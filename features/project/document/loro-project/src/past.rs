@@ -77,6 +77,34 @@ fn direct(before: &ProjectState, after: &ProjectState, actions: &[ProjectAction]
     (pair.len() <= 1024).then_some(pair)
 }
 
+/// What a step that only moved clips along their tracks is called, when they
+/// all went one way: "Move 214 items 262 ms earlier".
+fn moved(before: &ProjectState, actions: &[ProjectAction]) -> Option<String> {
+    let mut by = None;
+    let mut items = std::collections::BTreeSet::new();
+    for action in actions {
+        // What goes along with them (their automation) isn't named.
+        let ProjectAction::Item(action) = action else { continue };
+        let item::ItemAction::MoveItem { id, track, position } = action else {
+            return None;
+        };
+        let was = before.items.get(*id).filter(|was| was.track == *track)?;
+        let went = position - was.position;
+        if (went - *by.get_or_insert(went)).abs() > 0.001 {
+            return None;
+        }
+        items.insert(*id);
+    }
+    let ms = by? * 1000.0;
+    let way = if ms < 0.0 { "earlier" } else { "later" };
+    let items = if items.len() == 1 {
+        "item".to_owned()
+    } else {
+        format!("{} items", items.len())
+    };
+    Some(format!("Move {items} {} ms {way}", (ms.abs() * 10.0).round() / 10.0))
+}
+
 impl Past {
     pub(super) fn new(owner: u64) -> Self {
         Self {
@@ -150,6 +178,8 @@ impl Past {
             _ => None,
         };
         let title = titled.or_else(|| edit.2.iter().find_map(of)).unwrap_or("Edit song");
+        let moved = (!grouping && titled.is_none()).then(|| moved(edit.0, edit.2)).flatten();
+        let title = moved.as_deref().unwrap_or(title);
         label.push('\n');
         if grouping {
             label.push_str(self.name.get_or_insert_with(|| title.to_owned()));

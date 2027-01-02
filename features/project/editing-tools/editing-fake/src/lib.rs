@@ -35,6 +35,8 @@ impl Editor for DocumentEditor {
         request.check(&song.editing)?;
         let group = song.group(request.group())?;
         let editing = match &request {
+            EditRequest::PutBack { span, by_ms, .. } => return Ok(editing::standing::put_back(&song, group, *span, *by_ms)),
+            EditRequest::LockInPlace { locked, .. } => return Ok(editing::standing::lock_in_place(&song, group, *locked)),
             EditRequest::AddSnappedEvent {
                 class,
                 at,
@@ -56,6 +58,13 @@ impl Editor for DocumentEditor {
                     vec![EditingAction::RenameEvents { id: group.id, renames }]
                 }
             }
+            EditRequest::SetStrength {
+                ids,
+                place,
+                classes,
+                change,
+                ..
+            } => return editing::strength::set(&song, group, ids, place, classes, *change),
             EditRequest::MarkKinds { .. } => editing::service::kinds_marked(&song, group),
             _ => return Err(not_heard()),
         };

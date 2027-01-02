@@ -1903,7 +1903,10 @@ actions! {
         Delete "delete" Destroys,
         RemoveSpan "remove_span" Destroys,
         FillGaps "fill_gaps" Changes,
+        PutBack "put_back" Changes,
+        LockInPlace "lock_in_place" Changes,
         Level "level" Changes,
+        SetStrength "set_strength" Changes,
         FindZones "find_zones" Changes,
         GridFromNotes "grid_from_notes" Changes,
         EventsToNotes "events_to_notes" Changes,
@@ -1966,6 +1969,7 @@ actions! {
         WrittenNotes "written_notes" Reads,
         Judge "judge" Reads,
         NoHit "no_hit" Reads,
+        MovedClips "moved_clips" Reads,
         Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
@@ -2851,6 +2855,7 @@ actions! {
         AlignMics "align_mics" Reads,
         MeasureMix "measure_mix" Reads,
         Compare "compare" Reads,
+        TraceSound "trace_sound" Reads,
         CompareSounds "compare_sounds" Reads,
         MeasureSections "measure_sections" Reads,
         RenderPoints "render_points" Reads,

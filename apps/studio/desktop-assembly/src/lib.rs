@@ -14,6 +14,7 @@ pub mod effects;
 pub mod import;
 pub mod remote;
 pub mod rig;
+mod sampler;
 pub mod signal;
 pub mod video;
 

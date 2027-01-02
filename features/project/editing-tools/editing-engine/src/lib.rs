@@ -730,6 +730,8 @@ impl EditingEngine {
                 outcome.report.notes.push(format!("{filled} gaps filled"));
                 outcome
             }
+            EditRequest::PutBack { span, by_ms, .. } => editing::standing::put_back(song, &group, *span, *by_ms),
+            EditRequest::LockInPlace { locked, .. } => editing::standing::lock_in_place(song, &group, *locked),
             EditRequest::RemoveSpan { span, tracks, .. } => {
                 cut::forwards(song, &group)?;
                 EditOutcome {
@@ -745,6 +747,13 @@ impl EditingEngine {
                 whole_song,
                 ..
             } => level(song, &group, place, classes, *consistency, *range_db, *whole_song)?,
+            EditRequest::SetStrength {
+                ids,
+                place,
+                classes,
+                change,
+                ..
+            } => editing::strength::set(song, &group, ids, place, classes, *change)?,
             EditRequest::EventsToNotes { track, classes, .. } => {
                 let events: Vec<editing::Event> = group
                     .events
@@ -917,6 +926,7 @@ impl EditingEngine {
                 outcome.items.extend(along);
             }
         }
+        editing::standing::remember(song, &group, &mut outcome);
         work.step()?;
         timed(&mut outcome.report, "total", started);
         Ok(outcome)
@@ -1151,6 +1161,7 @@ impl EditingEngine {
         };
         let done = self.work(&song, request, &mut work)?;
         outcome.comping.extend(done.comping);
+        outcome.tracks.extend(done.tracks);
         outcome.items.extend(done.items);
         outcome.editing.extend(done.editing);
         let notes = std::mem::take(&mut outcome.report.notes);

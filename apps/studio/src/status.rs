@@ -173,9 +173,13 @@ impl Status {
             let at = Some(studio.version());
             if self.everyones.peek().at != at {
                 let steps = studio.everyones_steps();
+                let others: std::collections::BTreeSet<u64> =
+                    steps.iter().filter(|step| !step.yours).map(|step| step.step.author).collect();
+                let who = others.into_iter().filter_map(|peer| Some((peer, studio.name_of(peer)?))).collect();
                 let mut everyones = self.everyones.write();
                 everyones.at = at;
                 everyones.steps = steps;
+                everyones.who = who;
             }
         }
         let now = studio.clock() / 10 * 10;

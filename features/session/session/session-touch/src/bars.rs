@@ -418,6 +418,8 @@ pub struct Options {
     /// ([`Slots::perform`]): there while a set is open.
     pub show: Option<Callback<()>>,
     pub show_buttons: Option<Callback<()>>,
+    /// The edited kits: what moved in them, and locked in place or not.
+    pub kits: Option<Element>,
 }
 
 #[component]
@@ -465,6 +467,7 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                     }
                 }
             }
+            {options.kits}
             hr {}
             button { "data-touch": "progress", role: "switch", aria_checked: "{kept.progress}",
                 onclick: move |_| frame.keep(Kept { progress: !kept.progress, ..kept }),

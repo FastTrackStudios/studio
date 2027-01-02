@@ -220,13 +220,13 @@ pub fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> +
 pub struct SamplerPlacement {
     pub ahead: Arc<std::sync::atomic::AtomicBool>,
     live: std::sync::atomic::AtomicBool,
-    changes: std::sync::OnceLock<std::sync::mpsc::SyncSender<()>>,
+    changes: std::sync::Mutex<Option<std::sync::mpsc::SyncSender<()>>>,
 }
 
 impl SamplerPlacement {
     pub fn set_live(&self, live: bool) {
         if self.live.swap(live, std::sync::atomic::Ordering::AcqRel) != live
-            && let Some(send) = self.changes.get()
+            && let Some(send) = &*self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
         {
             // A pending notification already covers the latest value.
             let _ = send.try_send(());
@@ -237,10 +237,11 @@ impl SamplerPlacement {
         self.live.load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// One loader per pack. Subscribe before reading the initial state.
+    /// One listener: the next one takes its place, and ends the one
+    /// before. Subscribe before reading the initial state.
     pub fn subscribe(&self) -> std::sync::mpsc::Receiver<()> {
         let (send, receive) = std::sync::mpsc::sync_channel(1);
-        let _ = self.changes.set(send);
+        *self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(send);
         receive
     }
 }

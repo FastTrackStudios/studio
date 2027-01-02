@@ -135,7 +135,7 @@ impl Song {
     }
 
     /// The song once `outcome` is applied, as its host applies it: lanes,
-    /// then items, then what the group keeps.
+    /// then items, then what the group keeps, then its tracks' locks.
     ///
     /// # Errors
     ///
@@ -152,6 +152,9 @@ impl Song {
         next.items.apply_each(&outcome.items).map_err(|why| refused(&why))?;
         for action in &outcome.editing {
             next.editing = next.editing.apply(action)?;
+        }
+        for action in &outcome.tracks {
+            next.tracks = next.tracks.apply(action).map_err(|why| refused(&why))?;
         }
         Ok(next)
     }
@@ -216,6 +219,10 @@ pub struct EventRow {
     pub event: Event,
     /// Project seconds; none when its sound has gone.
     pub plays: Option<f64>,
+    /// How strong it plays its sample, 1 to 127: as a hand set it
+    /// (`velocity`), else as measured. None when it plays no sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<u8>,
 }
 
 /// One bar (old `DRUMS_BARS`).
@@ -477,6 +484,7 @@ pub enum EditAnswer {
     NotesInStep(InStep),
     Judge(Judged),
     NoHit(NoHits),
+    MovedClips(crate::MovedClips),
     Preview(Previewed),
 }
 
@@ -580,6 +588,9 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
                     .collect(),
             )
         }
+        EditQuery::MovedClips { group: id, span, limit } => {
+            EditAnswer::MovedClips(crate::standing::moved_clips(song, group(id), *span, *limit))
+        }
         EditQuery::Explain { .. }
         | EditQuery::Fundamental { .. }
         | EditQuery::Review { .. }
@@ -596,12 +607,14 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
 fn events(song: &Song, group: &EditGroup, filter: &EventFilter) -> Vec<EventRow> {
     let bar_of = |t: f64| song.tempo.bar_at(time::Seconds(t)).bar;
     let playing = song.playing(group);
+    let strengths = crate::strength::by_hit(&playing, group);
     group
         .events
         .iter()
         .map(|e| EventRow {
             event: e.clone(),
             plays: playing.plays(e),
+            strength: strengths.get(&e.id).map(crate::strength::Strike::strength),
         })
         .filter(|row| {
             let e = &row.event;
@@ -692,6 +705,9 @@ pub fn needs_no_audio(request: &EditRequest) -> bool {
         EditRequest::RenewIds { .. }
             | EditRequest::SetUpLanes { .. }
             | EditRequest::MarkKinds { .. }
+            | EditRequest::SetStrength { .. }
+            | EditRequest::PutBack { .. }
+            | EditRequest::LockInPlace { .. }
             | EditRequest::AddSnappedEvent { snap: false, .. }
     )
 }

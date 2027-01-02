@@ -118,25 +118,33 @@ fn a_difference_is_after_minus_before_band_by_band() {
 }
 
 #[test]
-fn hits_need_times_and_a_window_up_to_400_ms() {
+fn hits_need_times_or_a_name_and_a_window_up_to_eight_seconds() {
     let mut hits = ListenHits {
         sum: kick(),
         mics: BTreeSet::new(),
         reference: None,
         hits: vec![1.0, 2.0],
+        of: None,
+        others: Vec::new(),
+        change: Vec::new(),
         at: Tap::default(),
         window_pre_ms: HIT_PRE_MS,
         window_ms: None,
         exact: false,
     };
     assert_eq!(hits.check(), Ok(()));
-    hits.window_ms = Some(401.0);
+    hits.window_ms = Some(MAX_HIT_WINDOW_MS + 1.0);
     assert_eq!(hits.check(), Err(ListenError::BadWindow));
-    hits.window_ms = Some(400.0);
+    hits.window_ms = Some(MAX_HIT_WINDOW_MS);
+    hits.of = Some(HitsOf::default());
+    assert_eq!(hits.check(), Err(ListenError::HitsTwice));
+    hits.of = None;
     hits.hits.push(f64::NAN);
     assert!(matches!(hits.check(), Err(ListenError::NotATime { .. })));
     hits.hits.clear();
     assert_eq!(hits.check(), Err(ListenError::NoHits));
+    hits.of = Some(HitsOf::default());
+    assert_eq!(hits.check(), Ok(()), "named, they're found in the song");
 }
 
 #[test]

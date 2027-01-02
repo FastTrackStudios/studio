@@ -186,9 +186,15 @@ Click a flag to select it. To select several hits in one group, start in the top
 
 While hits are selected, use **Tab** and **Shift+Tab** to step forward and back. **Shift+Q** shows the grid and strength. **Q** quantizes the selected stretch. **Alt+Q** restores the recorded timing. **Backspace** clears automatic timing first. Press it again to clear hand placements. Click the waveform away from the flag strip to return to item shortcuts.
 
+To change how strong a hit plays its drum sample, drag its flag up (stronger) or down (weaker), one step of 127 a pixel. All the selected hits go along. Double-click the flag to have it as it was played again. **Shift+Q** also has **Even**, which brings the selected hits closer to their own drum's middle strength. The recording isn't changed, only the samples.
+
 **Edit → Drum Markers Without a Hit…** lists the markers no mic of their drum hears a stroke begin under, in the order they play, with how far off the hit is that each was probably meant for. A press on a line goes there with the marker selected. **Move to hit** puts it on that hit, **Remove** takes it out, **Keep** approves it so it isn't listed again; each is one undo. While the list is open its markers are lit on their tracks, and dragging one of their flags moves the marker alone (there's nothing heard to take with it), onto the hit near where you let go. A soft stroke, a ghost note, the second stroke of a flam and one in the ring of another are hits; so is another drum loud enough in that mic, which detection is what refuses. For an agent: `edit_read.no_hit` lists them, `edit.move_marker` moves one.
 
 Shading marks fills and protected ranges. At the foot of an edit row, blue marks a changed rate of at least 0.85×, amber marks slower audio and red marks 0.50× or slower. Zoom in to read the rate.
+
+### Another sample for a drum
+
+Drums that play samples on their hits can have another sound at any time, also while the song plays. The kit's **Drum samples** panel lists each drum with the sound it has. Pick a drum to see the sounds closest to the recorded one, or the whole kit to see the other kits beside it. A press puts one in, and another press tries the next. Each is one undo step. Tracks, sends, effects and gates stay as they are. Each mic has the level the new kit's own preset gives it, lined up with the real drum, and the whole is as loud as the sound before it.
 
 ## Clean Up
 

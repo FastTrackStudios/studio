@@ -213,6 +213,7 @@ pub(super) fn Rack(
         replace,
         freeze,
         compare: None,
+        trace: None,
         scope: None,
         show_only: None,
         render_stems: None,

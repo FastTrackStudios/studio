@@ -2840,7 +2840,15 @@ pub fn ArrangementView(
                 if let Some(drag) = hit_drag.borrow_mut().take() {
                     let mut guide = hit_guide;
                     guide.set(None);
-                    let Some(at) = lanes_at(x, y) else { return Vec::new() };
+                    if lane_tip.peek().is_some() {
+                        let mut tip = lane_tip;
+                        tip.set(None);
+                    }
+                    // Dragged past the view's edge: as far as it goes.
+                    let (left, top) = origin.get();
+                    let Some(at) = lanes_at(x.max(left), y.max(top)) else {
+                        return Vec::new();
+                    };
                     let mut selected = selection.peek().clone();
                     let edit = drag.release(&marks, &geometry, at, &mut selected);
                     if *selection.peek() != selected {
@@ -2903,7 +2911,7 @@ pub fn ArrangementView(
                 let (mut mine, mut cursor_now) = (mine, cursor_now);
                 // Held past the view's top or left: at its edge, so a
                 // drag goes on along it.
-                let held = scene.borrow().holding.is_some();
+                let held = scene.borrow().holding.is_some() || hit_drag.borrow().is_some();
                 let at = match held {
                     true => {
                         let (left, top) = origin.get();
@@ -2926,9 +2934,13 @@ pub fn ArrangementView(
                         Some((says, [rect.x + across, rect.y + down, rect.w, rect.h]))
                     }));
                 }
-                if over_panel || showing_lanes || lane_tip.peek().is_some() {
+                // A hit dragged up or down says how strong it gets.
+                let harder = at.and_then(|at| hit_drag.borrow().as_ref().filter(|_| pressed)?.strength_said(at));
+                if over_panel || showing_lanes || harder.is_some() || lane_tip.peek().is_some() {
                     let tip = at.and_then(|at| {
-                        let text = if over_panel {
+                        let text = if let Some(harder) = harder {
+                            harder
+                        } else if over_panel {
                             timeline_view_model::tools::track_name_at(&geometry, at)?.to_owned()
                         } else {
                             let scene = scene.borrow();
@@ -2958,6 +2970,7 @@ pub fn ArrangementView(
                             hit_drag
                                 .borrow()
                                 .as_ref()
+                                .filter(|drag| drag.stronger(at).is_none())
                                 .and_then(|drag| drag.target(&geometry, at))
                                 .and_then(|t| geometry.to_px(::tool::Along::X, "seconds", t))
                                 .map(|x| x - scrolled.get().0 + f64::from(row_w)),
@@ -3138,6 +3151,10 @@ pub fn ArrangementView(
             ),
             pages: look.pages.clone(),
         }),
+        edited: {
+            let groups = project.editing.groups().iter().flat_map(|group| &group.tracks);
+            std::rc::Rc::new(groups.filter(|track| track.lanes.is_some()).map(|track| track.track).collect())
+        },
         pointing: pointing.clone(),
         drop_it: {
             let (tools, geometry, scene) = (tools.clone(), drawn_geometry.clone(), scene.clone());
@@ -4133,6 +4150,13 @@ pub fn ArrangementView(
                                     let edit = selection.write().timing(&quantize_scene.borrow().project, Some(*settings.peek()), false);
                                     run(edit);
                                 }, "Apply" }
+                            "Strength"
+                            for percent in [25u8,50,100] {
+                                button { "data-even-strength":"{percent}", title:"Bring the selected hits {percent}% closer to their drum's middle strength",
+                                    onclick:move |_| run(selection.peek().evened(f64::from(percent))), "Even {percent}%" }
+                            }
+                            button { "data-measured-strength":"", title:"As strong as they were played",
+                                onclick:move |_| run(selection.peek().as_played()), "As played" }
                             button { "data-quantise-close":"", onclick:move |_| settings.write().open=false, "×" }
                         }
                     }

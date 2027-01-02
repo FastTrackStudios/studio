@@ -115,6 +115,69 @@ both gains and `matched_null_db` gives the new difference. The inline
 `wav_base64.before` and `wav_base64.after` as mono 16 kHz PCM WAV.
 The comparison writes no audio files.
 
+**How a drum rings out.** Call `listen_listen_hits` (`listen.listen_hits`)
+with the drum's folder as `sum`. The hits are the drum's by name, or seconds:
+
+```json
+{"sum": 12, "of": {"section": "Chorus"}}
+{"sum": 12, "of": {"drum": "Tom 2"}, "change": [{"action": "effects.set_block_parameter", "…": "…"}]}
+{"sum": 12, "hits": [31.2, 33.4], "others": [32.9], "window_ms": 6000}
+```
+
+`of` takes the drum the folder is named for unless told (`Kick`, `Snare`,
+`Tom 2`, `Toms`), from what the drum edit found, where each stroke plays now,
+else from the song's hit items and markers. `section` is every section of that
+name; `range` is between two places, as in `listen_compare`
+(`{"from": 31.2, "to": {"section": "Chorus 2"}}`).
+
+- `fades` has one row a range: `whole`, `note` (half an octave each side of
+  `note_hz`, the drum's lowest strong note), `body` (an octave above it to 2 kHz) and `attack`
+  (2 to 12 kHz). `fade_20db_ms` is from its peak to 20 dB down. Where the next
+  hit comes first it's null, and `falls_db` and `db_per_second` say how far and
+  how fast it got.
+- Each hit is followed for 2.5 s (`window_ms`, up to 8000) but never into the
+  next one. `followed` counts those with room for it. The row is the middle
+  hit's (the median).
+- `soft` and `loud` are the same figures for the two groups of hits, when they
+  are at least 4 dB apart.
+- With `change`, the edits are tried on a copy, as `listen_compare` does, and
+  the same hits are read again. `change.level_db` is how much louder the hits
+  got; every other difference has that taken out. `change.after` is the whole
+  second read.
+- Each mic has its own `fades`. What other drums leak into a mic is part of
+  what it hears, so read a fade that is longer in one mic than in the others
+  with that in mind.
+
+**What a sound goes through on its way to the master.** Call
+`listen_trace_sound` (`listen.trace_sound`). It reads the song, renders
+nothing and changes nothing:
+
+```json
+{"tracks": [14], "at": 62.5}
+{"tracks": [14], "alone": true}
+```
+
+Read `findings` first ("Tom 1: 50 Hz to
+63 Hz boosted by 3 EQs: EQ on Mic +6.0 dB, …").
+Then `layers`: the sound asked about, and the other tracks that play the same
+drum (by their names and folders; `alone` leaves them out). Each has its
+`ways` to the master, its folders' first and then its sends':
+
+- `gain_db`: every gain on the way added up, dB. `steps` has each: trim,
+  automation before the effects, an EQ's output gain, a chain's gain, a send,
+  and every fader with its pan, VCAs and automation as they are `at` that
+  second of the song.
+- `eq_db` (at `hz`, thirds of an octave): every EQ on the way added up, and in
+  `steps` each EQ's own share.
+- `stacks`: ranges two or more EQs move the same way by 1.5 dB or more, with
+  each one's share.
+- `left_out`: what has no one curve or gain: compressors, gates, dynamic bands,
+  plug-ins, saturation, reverb, parallel layers. They're named, never guessed.
+
+Mute is read and solo isn't: it's the way the mix is. In the window: a strip's
+chain menu, **EQ and level to the master…**, which follows the song as it is
+edited, and its automation second by second.
+
 **Compare an export with the mix, or with another file.** Call
 `listen_compare_sounds` (`listen.compare_sounds`) with the file as `b`; `a`
 is the song unless given:
