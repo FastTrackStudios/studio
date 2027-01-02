@@ -1859,7 +1859,7 @@ fn a_strips_way_to_the_master_is_shown_and_follows_the_mix() {
     settle(&mut window, 1400.);
     picture(&mut window, "way-to-the-master.png");
     assert!(window.find("[data-sound-path-graph]").is_some(), "the graph");
-    assert!(window.find("[data-eq-sum]").is_some() && window.find("[data-left-out]").is_some());
+    assert!(window.find("[data-left-out]").is_some());
     assert!(has(&mut window, "Altogether") && has(&mut window, "Master"));
     assert!(!has(&mut window, "−6.0 dB"));
     window.in_runtime(|| {

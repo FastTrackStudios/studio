@@ -18,6 +18,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Unit};
@@ -170,6 +172,11 @@ fn choice(id: &str, name: &str, names: &[&str], default: usize) -> Parameter {
 /// number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let solos: Vec<&str> = Solo::ALL.iter().map(|solo| solo.name()).collect();
     alloc::vec![
         choice(id::TYPE_1, "Mic1 Type", &MICS, DEFAULT_MIC),

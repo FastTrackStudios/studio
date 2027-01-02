@@ -62,6 +62,11 @@ fn spec(parameter: &parameters::Parameter) -> ParamSpec {
         // The contract's percentages run 0 to 100 (the plug-in's), not 0 to 1.
         _ => Unit::Plain(1),
     };
+    // The contract writes its own list's texts as literals.
+    let about = match parameter.about {
+        alloc::borrow::Cow::Borrowed(text) => text,
+        alloc::borrow::Cow::Owned(_) => "",
+    };
     let spec = ParamSpec::new(
         id,
         name,
@@ -69,7 +74,8 @@ fn spec(parameter: &parameters::Parameter) -> ParamSpec {
         narrow(parameter.min),
         narrow(parameter.max),
         narrow(parameter.default),
-    );
+    )
+    .about(about);
     match parameter.taper {
         parameters::Taper::Skewed { factor } => spec.skewed(narrow(factor)),
         parameters::Taper::SymmetricalSkewed { factor, center } => spec.symmetrical_skewed(narrow(factor), narrow(center)),

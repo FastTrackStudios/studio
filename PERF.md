@@ -1993,3 +1993,35 @@ same time.
 
 Rendered offline, so nothing here says what a sound card's callback allows, or
 that a hand-over allocates nothing on it (#1043).
+
+## A few tracks of a large song rendered (2027-01-01, #2964)
+
+`listen.render_points` of a made-up song: 150 tracks in folders (171 with the
+folders and returns), 9,000 items, 622 effects, 4 minutes, a recording of its
+own on each track. Every point used to play the whole song, however few were
+asked for. Now only the tracks they hear are copied and played. In a virtual
+machine of 24 threads, other builds paused, but for the three late ones of
+"before", which may have shared it.
+
+| Points, seconds, from | Before | Now |
+| --- | ---: | ---: |
+| 1, 5 s, 10 s in | 110.6 s | 1.1 s |
+| 5, 5 s, 10 s in | 77.1 s | 3.0 s |
+| 20, 5 s, 10 s in | 56.3 s | 5.9 s |
+| 1, 12 s, 10 s in | not measured | 1.3 s |
+| 5, 12 s, 10 s in | not measured | 3.1 s |
+| 20, 12 s, 10 s in | not measured | 12.4 s |
+| 1, 5 s, 30 s before the end | 35.9 s | 2.9 s |
+| 5, 5 s, 30 s before the end | 69.8 s | 2.4 s |
+| 20, 5 s, 30 s before the end | 32.3 s | 14.4 s |
+| 1, 12 s, 30 s before the end | not measured | 2.1 s |
+| 5, 12 s, 30 s before the end | not measured | 3.0 s |
+| 20, 12 s, 30 s before the end | not measured | 7.1 s |
+
+One run of each, in this order: the first rows of a run also read recordings
+the later ones find in memory, and two runs of twenty points differ by more
+than their length says. Wherever both were measured, the files' bytes are the same.
+`render_copies::a_few_points_of_a_large_song_are_a_few_tracks_work` counts the
+effects made, so a whole song played again for one point fails it.
+
+`cargo bench --profile release-fast -p studio-engine --bench short_renders -- --only early` (and `late`)

@@ -279,6 +279,7 @@ dependencies = [
  "editing",
  "effect-chains",
  "effect-library",
+ "effect-settings",
  "fixture",
  "gain-staging",
  "group",
@@ -8603,6 +8604,17 @@ dependencies = [
  "saturation",
  "transient",
  "unison",
+]
+
+[[package]]
+name = "effect-settings"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -25472,6 +25484,7 @@ dependencies = [
  "effect-library-folder",
  "effect-library-show",
  "effect-making",
+ "effect-settings",
  "effect-slot",
  "engine-part",
  "engine-readings",

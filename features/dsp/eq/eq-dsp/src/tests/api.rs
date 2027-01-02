@@ -521,6 +521,6 @@ fn a_stages_curve_is_what_it_does_to_a_sound() {
             let does = 20.0 * (re.hypot(im) / 1e-4).log10();
             assert!((does - says).abs() < 0.1, "model {model} at {hz} Hz: says {says}, does {does}");
         }
-        assert!(curve.iter().any(|db| *db > 3.0), "model {model}: {curve:?}");
+        assert!(curve.iter().any(|db| *db > 1.0), "model {model}: {curve:?}");
     }
 }

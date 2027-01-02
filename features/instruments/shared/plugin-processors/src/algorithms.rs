@@ -263,7 +263,10 @@ impl Algorithm {
                     if specs.iter().any(|s: &ParamSpec| s.id == c.id) {
                         return Err(fail(format!("control {} twice", c.id)));
                     }
-                    specs.push(control_spec(c).map_err(fail)?);
+                    let spec = control_spec(c).map_err(fail)?;
+                    // One named as the engine's own does what that does.
+                    let same = targets.iter().find(|target| target.id == spec.id);
+                    specs.push(spec.about(same.map_or("", |target| target.about)));
                 }
                 Box::leak(specs.into_boxed_slice())
             }

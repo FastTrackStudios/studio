@@ -350,7 +350,7 @@ test -p workflows` for its page.
 
 | Prompt | The calls, in order |
 |---|---|
-| `mix-a-song {song, brief}` | `studio_use_song` → `read_get_project` → `mix_snapshot_take_snapshot` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_layer`, `effects_add_block`, `effects_set_block_parameter`, `effects_bypass_block`, `listen_listen`, `mix_variants_*` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` |
+| `mix-a-song {song, brief}` | `studio_use_song` → `read_get_project` → `mix_snapshot_take_snapshot` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_layer`, `effects_add_block`, `plugin_query_describe_effect`, `effect_settings_set_effect_settings`, `effects_bypass_block`, `listen_listen`, `mix_variants_*` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` |
 | `answer-comments {song}` | `review_read_list_comments` → `mix_snapshot_take_snapshot` → for each: `listen_measure_mix` over its range, the change, `listen_measure_mix` again → `review_reply` → `project_file_save_session` → `review_read_wait_for_comments` |
 | `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`listen_align_mics` on the times the hits play now, its answer in the track's `align` block; never `item_slip_item` on an edited kit) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
 | `edit-drums {song, feel}` | open the song → `edit_set_up_kit` → `edit_detect`, `editing_set_detect_settings` per drum → `edit_read_judge` (timing before) → `edit_read_preview` (what it would do, nothing changed) → `edit_quantize_events` (all mics cut alike, one undo step) → `edit_read_judge` (timing after, the places to listen to, worst first), `edit_place`, `edit_fix`, `editing_mark_events` → `project_file_save_session` or `project_export_export_project` |
@@ -373,9 +373,10 @@ What brought a tracked song to a balanced start, in this order:
    has only bleed to measure: 12 dB or more under the others says so.
 4. Our effects: `effects_add_block {owner: {track}, layer: "Main", block: {id,
    name, kind: {signal: "eq"}}}` (`id` a decimal number of your own, in
-   quotes), then `effects_set_block_parameter` with a plain value in the
-   parameter's own unit. A name or a value the effect hasn't is refused with
-   what it has.
+   quotes), then `effect_settings_set_effect_settings {slot, settings: {type_1:
+   "low shelf", gain_1: -3, q_1: 0.7}}`: several at once, as one undo step, in
+   the units the window shows. A name or a value the effect hasn't is refused
+   with what it has.
 5. Balance by measuring over the choruses, twice: kick −25.5 LUFS, snare −27,
    cymbals and rooms −34, bass −23.5, rhythm guitars −19.5, lead vocal −20.7;
    the kit −23 over the song, then left alone.
@@ -458,7 +459,7 @@ The skill was written against old Studio's MCP; each name is a Session tool now
 | `mix_measure`, `listen`, `listen_hits` | `listen_measure_mix`, `listen_listen`, `listen_listen_hits` |
 | `drums_level` | `editing_add_edit_group` + `edit_level` |
 | `drums_fundamental`, `hits_list`, `hits_mark` | `edit_read_fundamental`, `edit_read_events`, `edit_mark_kinds` |
-| `signal_block_set`, `fx_set` | `effects_set_block_parameter`, `effects_bypass_block` |
+| `signal_block_set`, `fx_set` | `effect_settings_set_effect_settings`, `effects_set_block_parameter`, `effects_bypass_block` |
 | `signal_run` | `effects_add_block`, `effects_replace_chain` |
 | `block_measure` | `effects_read_get_block_analysis` |
 | (none: files found by hand) | `media_finding_find_missing {folder?, dry_run?}`: a song's files that aren't where it says, looked for by name beside it, and played from where they are |
@@ -687,7 +688,24 @@ A track's chain is `effects_*`, owned by `{track: <id>}` (or `{input}`, `{item}`
 `"master"`). Layers are addressed **by name** (`Main` is the first; another is
 `effects_add_layer {owner, layer: {id, name, blocks: []}}`), a block's `id` is a
 decimal number, and its `kind` is `{signal: "eq"}` (one of Signal's own) or
-`{plugin: …}`. Signal loads on a track like a plug-in; Signal's own server
+`{plugin: …}`.
+
+**What an effect of ours can be set to** is asked, not guessed:
+`plugin_query_list_effect_kinds` (every kind), `plugin_query_describe_effect
+{effect: "comp", filter}` (in the song or not: each setting's id, what it does,
+lowest, highest, unit, default, the names of its choices; an EQ's 24 bands are
+one entry, `gain_#`), and `plugin_query_list_effect_parameters {slot, changed:
+true}` (what one in the song has been set to, its defaults left out).
+`effect_settings_set_effect_settings {slot, settings}` sets by those ids: a choice by
+name or by its place from 0, a number in the unit listed, a switch by `true`.
+
+`effects_set_block_parameter` sets what the effect **holds**, which isn't
+always the number shown (`held` in the listing, where it differs): a percent's
+35 is held as 0.35, and an EQ's Q as 1.414 times the Q it is, so a saved
+`q_1` of 1 is a Q of 0.71. `effect_settings_*` and every text read and take
+the real Q; what saved songs hold, and how they sound, is as it was.
+
+Signal loads on a track like a plug-in; Signal's own server
 (`signal mcp`) is the rig.
 
 ## Proved on a copy of the recital (2026-12-11)

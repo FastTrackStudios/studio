@@ -20,6 +20,7 @@
 
 extern crate alloc;
 
+mod about;
 pub mod presets;
 pub mod profiles;
 mod style;
@@ -306,6 +307,11 @@ pub fn position(id: &str) -> Option<usize> {
 /// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let profile_labels: Vec<&str> = profiles::PROFILES.iter().map(|p| p.label).collect();
     let mut all = alloc::vec![
         // The classic eight: their ids and order are the pre-stack plug-in's.

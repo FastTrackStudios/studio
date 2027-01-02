@@ -28,7 +28,8 @@ pub(super) const PARAMS: &[ParamSpec] = &[
         nam::MIN_TRIM_DB as f32,
         nam::MAX_TRIM_DB as f32,
         0.0,
-    ),
+    )
+    .about("Level into the capture: more drives it harder."),
     ParamSpec::new(
         nam::id::OUTPUT,
         "Output Gain",
@@ -36,7 +37,8 @@ pub(super) const PARAMS: &[ParamSpec] = &[
         nam::MIN_TRIM_DB as f32,
         nam::MAX_TRIM_DB as f32,
         0.0,
-    ),
+    )
+    .about("Level after it."),
 ];
 
 pub struct Nam {

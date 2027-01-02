@@ -13,6 +13,8 @@
 
 extern crate alloc;
 
+mod about;
+
 use alloc::vec::Vec;
 
 use parameters::{Parameter, Taper, Unit};
@@ -149,6 +151,11 @@ fn fraction(id: &str, name: &str, default: f64) -> Parameter {
 /// number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let algorithms: Vec<&str> = DetectAlgorithm::ALL.iter().map(|a| a.name()).collect();
     let curves: Vec<&str> = VelocityCurve::ALL.iter().map(|c| c.name()).collect();
     alloc::vec![

@@ -43,6 +43,7 @@ pub(crate) mod rides;
 pub(crate) mod score;
 pub(crate) mod session;
 pub(crate) mod setlists;
+mod settings;
 pub(crate) mod show_log;
 pub(crate) mod show_mode;
 pub(crate) mod show_recording;

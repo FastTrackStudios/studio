@@ -70,6 +70,32 @@ pub(crate) fn tracks_heard(project: &ProjectState, alone: Option<&[TrackId]>) ->
     })
 }
 
+/// The tracks a tap on any of `tapped` could hear: them, what's inside
+/// them, and what's sent into those, their sound, a key or notes. Muted or
+/// soloed away or not, as an envelope can open a mute: what isn't here can't
+/// change a sample of what they hear.
+pub(crate) fn tracks_feeding(project: &ProjectState, tapped: &[TrackId]) -> BTreeSet<TrackId> {
+    let inside = project.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?)));
+    let sent = project.routing.sends().iter().filter_map(|send| match send.to {
+        Destination::Track { track, .. } => Some((send.from, track)),
+        Destination::Hardware { .. } => None,
+    });
+    let into: Vec<(TrackId, TrackId)> = inside.chain(sent).collect();
+    let mut feeding: BTreeSet<TrackId> = tapped.iter().copied().collect();
+    // It only grows: go round until nothing more feeds them.
+    loop {
+        let before = feeding.len();
+        for (from, to) in &into {
+            if feeding.contains(to) {
+                feeding.insert(*from);
+            }
+        }
+        if feeding.len() == before {
+            return feeding;
+        }
+    }
+}
+
 /// Where a send leads.
 enum Way {
     Track(TrackId),

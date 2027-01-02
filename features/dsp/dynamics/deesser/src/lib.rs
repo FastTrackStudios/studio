@@ -2,6 +2,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+mod about;
+
 use alloc::vec::Vec;
 use parameters::{Parameter, Taper, Unit};
 
@@ -10,6 +12,11 @@ pub const COUNT: usize = 14;
 /// Plain values are dB, Hz, milliseconds, fractional link and choice indices.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
+    ::parameters::described(listed(), about::about)
+}
+
+/// [`parameters`], before what each does is said.
+fn listed() -> Vec<Parameter> {
     let frequency = |id: &'static str, label: &'static str, value| {
         Parameter::new(id, label, Unit::Hertz, 1000., 20000., value).with_taper(Taper::Logarithmic)
     };

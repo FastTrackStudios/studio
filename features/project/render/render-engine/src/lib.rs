@@ -584,6 +584,8 @@ fn how(answered: Answered, rendered: u32, replayed: u32, seconds: f64, started: 
         plugin_failures: Vec::new(),
         realtime_factor: if ms > 0.0 { seconds / (ms / 1000.0) } else { 0.0 },
         ms,
+        passes: rendered,
+        apart: None,
     }
 }
 
@@ -882,6 +884,7 @@ impl Listening for RenderEngine {
 
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError> {
         render::ListenAction::RenderPoints(request.clone()).check()?;
+        let started = Instant::now();
         for point in &request.points {
             self.has(point.track)?;
         }
@@ -907,48 +910,69 @@ impl Listening for RenderEngine {
             .as_deref()
             .map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
         files::over_no_media(&song, paths.iter().chain(&master).map(std::path::PathBuf::as_path))?;
-        let one_mix = master.is_none() || !self.mix.soloed();
-        if one_mix
-            && self.mix.rate() == rate
-            && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())?
-        {
-            let mut out = Vec::with_capacity(paths.len());
-            for (point, path) in request.points.iter().zip(&paths) {
-                let samples = files::read_float(path)?;
-                out.push(PointFile {
-                    point: point.clone(),
-                    path: path.display().to_string(),
-                    loudness: measure::loudness(&samples, rate),
-                    latency: 0,
-                });
+        // The master is what is heard, so it has the solo; a point hasn't.
+        let together = if master.is_some() && self.mix.soloed() {
+            files::OnePass::Cant {
+                why: "something is soloed, which the master has and a point hasn't".into(),
             }
-            return Ok(out);
-        }
-        // One at a time: the master too, alone, when it's asked for.
-        if let Some(master) = &master {
-            let (samples, _) = self.heard(&Hears::Master, request.span, false)?;
-            let samples = resampled(&samples, self.mix.rate(), rate, frames as usize)?;
-            files::write(master, &samples, LISTEN_FORMAT)?;
-        }
-        let mut out = Vec::new();
-        for (n, point) in request.points.iter().enumerate() {
-            let frames = ((request.span.seconds() * f64::from(rate)) + 0.5) as usize;
-            let (samples, _) = self.heard(&Hears::Point { point: point.clone() }, request.span, false)?;
-            let samples = resampled(&samples, self.mix.rate(), rate, frames)?;
-            let name = song
-                .tracks
-                .get(point.track)
-                .map_or_else(|| format!("track {}", point.track.0), |t| t.name.clone());
-            let path = std::path::Path::new(&folder).join(format!("{:02} {}.wav", n + 1, render::safe_name(&name)));
-            files::write(&path, &samples, LISTEN_FORMAT)?;
-            out.push(PointFile {
+        } else if self.mix.rate() != rate {
+            files::OnePass::Cant {
+                why: format!("the song plays at {} Hz and the files are {rate} Hz", self.mix.rate()),
+            }
+        } else {
+            files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())?
+        };
+        let count = request.points.len() as u32;
+        let seconds = request.span.seconds();
+        let mut loudness = Vec::with_capacity(paths.len());
+        let rendered = match together {
+            files::OnePass::Written => {
+                for path in &paths {
+                    loudness.push(measure::loudness(&files::read_float(path)?, rate));
+                }
+                HowRendered {
+                    passes: 1,
+                    ..how(Answered::Rendered, count, 0, seconds, started)
+                }
+            }
+            files::OnePass::Cant { why } => {
+                // One at a time: the master too, alone, when it's asked for.
+                let (mut passes, mut replayed) = (0, 0);
+                let mut alone = |hears: &Hears, path: &std::path::Path| -> Result<(Vec<f32>, bool), ListenError> {
+                    let (samples, kept) = self.heard(hears, request.span, false)?;
+                    passes += u32::from(!kept);
+                    let samples = resampled(&samples, self.mix.rate(), rate, frames as usize)?;
+                    files::write(path, &samples, LISTEN_FORMAT)?;
+                    Ok((samples, kept))
+                };
+                if let Some(master) = &master {
+                    alone(&Hears::Master, master)?;
+                }
+                for (point, path) in request.points.iter().zip(&paths) {
+                    let (samples, kept) = alone(&Hears::Point { point: point.clone() }, path)?;
+                    replayed += u32::from(kept);
+                    loudness.push(measure::loudness(&samples, rate));
+                }
+                HowRendered {
+                    passes,
+                    apart: (paths.len() + usize::from(master.is_some()) > 1).then_some(why),
+                    ..how(answered(count - replayed, replayed), count - replayed, replayed, seconds, started)
+                }
+            }
+        };
+        Ok(request
+            .points
+            .iter()
+            .zip(&paths)
+            .zip(loudness)
+            .map(|((point, path), loudness)| PointFile {
                 point: point.clone(),
                 path: path.display().to_string(),
-                loudness: measure::loudness(&samples, rate),
+                loudness,
                 latency: 0,
-            });
-        }
-        Ok(out)
+                rendered: rendered.clone(),
+            })
+            .collect())
     }
 
     fn render_mix(&self, request: RenderMix) -> Result<Vec<RenderedFile>, ListenError> {

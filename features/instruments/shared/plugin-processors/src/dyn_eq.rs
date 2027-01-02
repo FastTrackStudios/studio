@@ -66,20 +66,53 @@ pub fn targets() -> &'static [ParamSpec] {
             let b = i.saturating_add(1);
             let id = |f: &str| leak(format!("band.{b}.{f}"));
             let name = |f: &str| leak(format!("Band {b} {f}"));
-            t.push(ParamSpec::new(id("used"), name("Used"), Unit::Toggle, 0.0, 1.0, 0.0));
-            t.push(ParamSpec::choice(id("shape"), name("Shape"), SHAPES));
-            t.push(ParamSpec::new(id("freq"), name("Freq"), Unit::Hz, 20.0, 20_000.0, *freq).skewed(0.25));
-            t.push(ParamSpec::new(id("q"), name("Q"), Unit::Plain(2), 0.1, 10.0, 1.0).skewed(0.35));
-            t.push(ParamSpec::new(id("gain"), name("Gain"), Unit::Db, -24.0, 24.0, 0.0).symmetrical_skewed(1.0, 0.0));
-            t.push(ParamSpec::new(id("range"), name("Range"), Unit::Db, -24.0, 24.0, 0.0).symmetrical_skewed(1.0, 0.0));
-            t.push(ParamSpec::choice(id("source"), name("Source"), SOURCES_OF_DRIVE));
-            t.push(ParamSpec::new(id("threshold"), name("Threshold"), Unit::Db, -80.0, 0.0, -30.0));
-            t.push(ParamSpec::new(id("attack"), name("Attack"), Unit::Ms, 0.0, 200.0, 1.0).skewed(0.4));
-            t.push(ParamSpec::new(id("hold"), name("Hold"), Unit::Ms, 0.0, 1000.0, 60.0).skewed(0.5));
-            t.push(ParamSpec::new(id("release"), name("Release"), Unit::Ms, 1.0, 2000.0, 150.0).skewed(0.4));
+            t.push(ParamSpec::new(id("used"), name("Used"), Unit::Toggle, 0.0, 1.0, 0.0).about("Whether this band is in use."));
+            t.push(ParamSpec::choice(id("shape"), name("Shape"), SHAPES).about("Shape of this band."));
+            t.push(
+                ParamSpec::new(id("freq"), name("Freq"), Unit::Hz, 20.0, 20_000.0, *freq)
+                    .skewed(0.25)
+                    .about("Frequency of this band."),
+            );
+            t.push(
+                ParamSpec::new(id("q"), name("Q"), Unit::Plain(2), 0.1, 10.0, 1.0)
+                    .skewed(0.35)
+                    .about("Width of this band: higher is narrower."),
+            );
+            t.push(
+                ParamSpec::new(id("gain"), name("Gain"), Unit::Db, -24.0, 24.0, 0.0)
+                    .symmetrical_skewed(1.0, 0.0)
+                    .about("How much this band adds or takes."),
+            );
+            t.push(
+                ParamSpec::new(id("range"), name("Range"), Unit::Db, -24.0, 24.0, 0.0)
+                    .symmetrical_skewed(1.0, 0.0)
+                    .about("How far a hit or the level moves this band's gain: under 0 turns down, over 0 up. 0 is a fixed band."),
+            );
+            t.push(
+                ParamSpec::choice(id("source"), name("Source"), SOURCES_OF_DRIVE)
+                    .about("What moves this band: its own level, the key, or hits."),
+            );
+            t.push(
+                ParamSpec::new(id("threshold"), name("Threshold"), Unit::Db, -80.0, 0.0, -30.0).about("Level from which this band moves."),
+            );
+            t.push(
+                ParamSpec::new(id("attack"), name("Attack"), Unit::Ms, 0.0, 200.0, 1.0)
+                    .skewed(0.4)
+                    .about("How fast this band moves."),
+            );
+            t.push(
+                ParamSpec::new(id("hold"), name("Hold"), Unit::Ms, 0.0, 1000.0, 60.0)
+                    .skewed(0.5)
+                    .about("How long this band stays moved."),
+            );
+            t.push(
+                ParamSpec::new(id("release"), name("Release"), Unit::Ms, 1.0, 2000.0, 150.0)
+                    .skewed(0.4)
+                    .about("How fast this band goes back."),
+            );
         }
-        t.push(ParamSpec::new("velocity", "Velocity", Unit::Percent, 0.0, 1.0, 0.0));
-        t.push(ParamSpec::new("output", "Output", Unit::Db, -24.0, 24.0, 0.0));
+        t.push(ParamSpec::new("velocity", "Velocity", Unit::Percent, 0.0, 1.0, 0.0).about("How much softer hits move the bands less."));
+        t.push(ParamSpec::new("output", "Output", Unit::Db, -24.0, 24.0, 0.0).about("Level after it."));
         Box::leak(t.into_boxed_slice())
     })
 }
