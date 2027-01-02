@@ -187,9 +187,11 @@ pub trait Host: Send + Sync {
         }))
     }
     /// Why an agent's request called `name` isn't done now, one that may
-    /// change the song or what plays: somebody listens. None when it may be.
-    fn held(&self, name: &str) -> Option<Refusal> {
-        let _ = name;
+    /// change the song or what plays, or end what the owner began: somebody
+    /// listens. `action` is what it asks, where it is an action taken as it
+    /// is written. None when it may be.
+    fn held(&self, name: &str, action: Option<&actions::Action>) -> Option<Refusal> {
+        let _ = (name, action);
         None
     }
     fn settings(&self, _args: &Value) -> Result<Value, String> {
@@ -789,7 +791,9 @@ fn held(host: &dyn Host, run: &Value, parsed: Result<&actions::Action, &ActionEr
         // A name that isn't an action's is refused as that.
         Err(_) => actions::entry_named(run["action"].as_str()?)?,
     };
-    (!entry.leaves_the_sound()).then(|| host.held(&entry.name.to_string())).flatten()
+    (!entry.leaves_the_sound())
+        .then(|| host.held(&entry.name.to_string(), parsed.ok()))
+        .flatten()
 }
 
 /// What a request that is no action is called, when it may change the song
@@ -854,7 +858,7 @@ fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) ->
         }
         if request.get("run").is_none()
             && let Some(name) = edit_named(&request)
-            && let Some(why) = host.held(name)
+            && let Some(why) = host.held(name, None)
         {
             writeln!(out, "{}", json!({ "id": id, "error": why.to_string() }))?;
             continue;

@@ -216,7 +216,7 @@ fn background_work_waits_for_a_show_and_for_whoever_listens() {
         ..ShowModeNow::default()
     };
     let listening = ShowModeNow {
-        listening: Some(Listening { since: 1 }),
+        listening: Some(Listening { since: 1, by_agent: false }),
         ..ShowModeNow::default()
     };
     assert_eq!([quiet, show, listening].map(|now| now.background_waits()), [false, true, true]);

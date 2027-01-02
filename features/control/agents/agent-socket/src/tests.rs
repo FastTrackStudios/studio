@@ -515,7 +515,11 @@ struct Listened {
 }
 
 impl Host for Listened {
-    fn held(&self, name: &str) -> Option<Refusal> {
+    fn held(&self, name: &str, action: Option<&actions::Action>) -> Option<Refusal> {
+        // The one thing here an agent began.
+        if name == "jobs.cancel_job" && format!("{action:?}").contains("JobId(7)") {
+            return None;
+        }
         Some(Refusal::Action(ActionError::SomebodyListens { name: name.to_owned() }))
     }
     fn run(&self, _: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
@@ -544,7 +548,8 @@ fn while_somebody_listens_an_agent_reads_and_its_edits_say_why_not() {
     for allowed in [
         json!({ "action": "read.get_project" }),
         json!({ "action": "listen.measure_sections" }),
-        json!({ "action": "show_mode.stop_listening" }),
+        // Of what an agent began, the app knows: it's shown the whole action.
+        json!({ "action": "jobs.cancel_job", "id": 7 }),
         // Begun before, it may be ended.
         json!({ "action": "project_history.end_history_step", "name": "Balance" }),
     ] {
@@ -558,7 +563,23 @@ fn while_somebody_listens_an_agent_reads_and_its_edits_say_why_not() {
             name: "track.rename_track".into()
         })
     );
-    assert!(refused.to_string().contains("somebody is listening"), "{refused}");
+    let said = refused.to_string();
+    assert!(
+        said.contains("somebody is listening") && said.contains("the owner switches that off"),
+        "{said}"
+    );
+    assert!(!said.contains("stop_listening"), "an agent isn't shown the way round it: {said}");
+    for the_owners in [
+        json!({ "action": "show_mode.stop_listening" }),
+        json!({ "action": "jobs.cancel_job", "id": 8 }),
+        json!({ "action": "listen.cancel_render", "id": 7 }),
+    ] {
+        let refused = run(&client, the_owners.clone()).expect_err("the owner's");
+        assert!(
+            matches!(refused, Refusal::Action(ActionError::SomebodyListens { .. })),
+            "{the_owners}: {refused}"
+        );
+    }
     let frozen = client.ask(json!({ "freeze_track": 1, "tail": 0.0 })).unwrap();
     assert!(frozen["error"].as_str().unwrap().contains("freeze_track"), "{frozen}");
     assert_eq!(host.ran.lock().unwrap().len(), before, "nothing held was run");
@@ -572,8 +593,6 @@ fn while_somebody_listens_an_agent_reads_and_its_edits_say_why_not() {
 fn while_somebody_listens_no_action_that_changes_anything_gets_through() {
     const MAY: &[&str] = &[
         "show_mode.start_listening",
-        "show_mode.stop_listening",
-        "jobs.cancel_job",
         "project_file.save_session",
         "project_file.checkpoint_session",
         "project_history.end_history_step",

@@ -1259,7 +1259,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `enter_show` | Check the set, and lock it: refused while anything found would stop the show, naming it. | changes |  | 1.56 |
 | `leave_show` | Edits and background work again. | changes |  | 1.56 |
-| `start_listening` | Somebody listens now, here or on a phone: renders, bounces, listens and measurements wait in `jobs.list_jobs` until `stop_listening`, and whatever an agent asks that changes the song or what plays is refused with the reason, faders, play and stop too. | changes |  | 1.85 |
+| `start_listening` | Somebody listens now, here or on a phone: renders, bounces, listens and measurements wait in `jobs.list_jobs` until that ends, and whatever an agent asks that changes the song or what plays is refused with the reason, faders, play and stop too. | changes |  | 1.85 |
 | `stop_listening` | What waited goes on, and agents may edit again. | changes |  | 1.85 |
 | `check_show` | The check alone: read it with `read.get_show_mode`. | changes |  | 1.56 |
 

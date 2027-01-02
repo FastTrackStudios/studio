@@ -222,21 +222,26 @@ MP3, AAC or Ogg. A reference is for judging by. Nothing here changes the song,
 and nothing makes a mix follow a reference's curve.
 
 **While somebody listens.** `show_mode_start_listening` says that somebody
-listens, here or on a phone, and `show_mode_stop_listening` that they've
-finished; the app's status list (F8) has the same switch.
-`read_get_show_mode` answers `listening` with since when. Meanwhile:
+listens, here or on a phone; the app's status list (F8) has the same switch.
+Only the owner ends a listening the owner switched on, in the app: an agent's
+`show_mode_stop_listening` ends one an agent began, and is refused otherwise.
+`read_get_show_mode` answers `listening` with since when, and `by_agent`.
+Meanwhile:
 
 - reading goes on, and everything a person does in the app, on a phone or in
   a browser;
 - over MCP, the command line or the control socket, whatever changes the song
   or what plays is refused with `somebody_listens`: faders, mute and solo,
   play and stop too. What an agent may still do is save, end a history step
-  begun before, cancel a job and end the listening itself;
+  begun before, and stop a render or bounce an agent started: the owner's
+  exports wait undisturbed;
 - a render or a bounce in the background waits at its next block, and goes on
   afterwards. A listen or measurement that answers when it's done waits for a
   minute at most and is then refused the same way: nothing was rendered;
-- what waits or runs is in `jobs_list_jobs` and the status list, and
-  `jobs_cancel_job` stops it.
+- what waits or runs is in `jobs_list_jobs` and the status list, where the
+  owner can stop any of it. An agent stops its bounce with `jobs_cancel_job`
+  (`job` of the answer that started it) and its render with
+  `listen_cancel_render` (`id`).
 
 It ends with the app. Even with it off, a render made while the song plays
 uses one thread and leaves the cores to the sound.
@@ -385,7 +390,7 @@ test -p workflows` for its page.
 | Prompt | The calls, in order |
 |---|---|
 | `mix-a-song {song, brief}` | which tool answers which question, the steps that come back (both below), then `studio_use_song` → `mix_snapshot_take_snapshot` → `mix_check_check_mix` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_block`, `plugin_query_describe_effect`, `effect_settings_set_effect_settings`, each tried with `listen_compare` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` → `project_file_check_saved_session` |
-| `master-a-song {song, brief}` | `effects_read_get_chain {owner: "master"}` → the chain as a list of edits, tried with `listen_compare` → `listen_start_bounce {versions}`: the plain mix and the master in one export → `listen_compare_sounds` of the two at the same loudness → only then handed over |
+| `master-a-song {song, brief}` | `effects_read_get_chain {owner: "mastering"}`, and `"master"` for an older song's → the chain as a list of edits → `listen_start_bounce {versions}`: the plain mix, and the master with `mastering: true` → `listen_compare_sounds` of the two at the same loudness → only then handed over |
 | `answer-comments {song}` | `review_read_list_comments` → `mix_snapshot_take_snapshot` → for each: `listen_measure_mix` over its range, the change, `listen_measure_mix` again → `review_reply` → `project_file_save_session` → `review_read_wait_for_comments` |
 | `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`listen_align_mics` on the times the hits play now, its answer in the track's `align` block; never `item_slip_item` on an edited kit) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
 | `edit-drums {song, feel}` | open the song → `edit_set_up_kit` → `edit_detect`, `editing_set_detect_settings` per drum → `edit_read_judge` (timing before) → `edit_read_preview` (what it would do, nothing changed) → `edit_quantize_events` (all mics cut alike, one undo step) → `edit_read_judge` (timing after, the places to listen to, worst first), `edit_place`, `edit_fix`, `editing_mark_events` → `project_file_save_session` or `project_export_export_project` |
