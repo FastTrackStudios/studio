@@ -1130,13 +1130,24 @@ pub fn fields(args: &[String]) -> Value {
 /// each in turn as one undo step; one refused takes the ones before it back.
 fn batch(surface: &dyn Surface, asked: &Value) -> Result<Value, architect_surface::Fault> {
     use architect_surface::{Class, Fault};
-    let wrong = || Fault::new(Class::BadCall, "batch takes {\"actions\": [{\"action\": \"mixer.set_volume\", …}, …], \"label\": \"…\"}".to_owned());
-    let actions = asked["actions"].as_array().filter(|actions| !actions.is_empty()).ok_or_else(wrong)?;
+    let wrong = || {
+        Fault::new(
+            Class::BadCall,
+            "batch takes {\"actions\": [{\"action\": \"mixer.set_volume\", …}, …], \"label\": \"…\"}".to_owned(),
+        )
+    };
+    let actions = asked["actions"]
+        .as_array()
+        .filter(|actions| !actions.is_empty())
+        .ok_or_else(wrong)?;
     architect_surface::grouped(surface, asked["label"].as_str().unwrap_or("Agent: batch"), || {
         let mut answers = Vec::new();
         for (step, action) in actions.iter().enumerate() {
             let mut fields = action.as_object().cloned().ok_or_else(wrong)?;
-            let name = fields.remove("action").and_then(|name| name.as_str().map(str::to_owned)).ok_or_else(wrong)?;
+            let name = fields
+                .remove("action")
+                .and_then(|name| name.as_str().map(str::to_owned))
+                .ok_or_else(wrong)?;
             let answer = surface.call(&name, Value::Object(fields)).map_err(|mut fault| {
                 fault.message = format!("step {step} ({name}): {}", fault.message);
                 fault
