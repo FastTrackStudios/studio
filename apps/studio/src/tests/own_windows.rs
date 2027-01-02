@@ -239,3 +239,41 @@ fn a_panels_window_holds_it_alone_says_where_it_is_and_selects_with_the_main_one
     let kept = std::fs::read_to_string(folder.path().join("windows.json")).expect("kept");
     assert!(kept.contains("RIGHT") && kept.contains("55"), "where it was is kept: {kept}");
 }
+
+#[test]
+fn a_window_opened_on_something_selected_has_it_once_the_song_is_there() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let desk = Rc::new(RefCell::new(Desk {
+        displays: vec![display("RIGHT", 2_560.0)],
+        ..Desk::default()
+    }));
+    let mut main = main_on(&desk, folder.path(), "Session");
+    main.window.does(|screen| {
+        screen.run_action(
+            timeline::TimelineAction::SelectTracks {
+                tracks: vec![track::TrackId(1)],
+                how: timeline::Pick::Only,
+            }
+            .into(),
+        )
+    });
+    main.window.tick();
+    while !main.shows(&desk, "mixer").1 {
+        main.press("mixer");
+    }
+    let mut mixer = main.panel("mixer", Some(at("RIGHT", 55.0)));
+    // Its first frame comes before the engine has sent it the song. The app
+    // reads what's sent on another thread, so one that took the selection now
+    // would look for it in an empty song, and drop it.
+    let has = |window: &Window| {
+        let studio = window.screen.platform.studio.borrow();
+        (studio.project().tracks.all().len(), studio.timeline().presence.tracks.clone())
+    };
+    assert_eq!(has(&mixer), (0, vec![]), "a window just made");
+    mixer.does(|screen| crate::own_windows::follow(screen, 0.0));
+    assert_eq!(has(&mixer), (0, vec![]), "nothing taken before the song is there");
+    main.room.pump();
+    mixer.tick();
+    mixer.tick();
+    assert_eq!(has(&mixer), (1, vec![track::TrackId(1)]), "selected before its window was there");
+}

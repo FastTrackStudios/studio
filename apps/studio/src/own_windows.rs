@@ -412,8 +412,11 @@ fn share(selected: &RefCell<(u64, timeline::Presence)>, followed: &Followed, stu
         followed.taken.set(selected.0);
         return false;
     }
-    if followed.taken.replace(selected.0) == selected.0 {
+    // A window just made has none of the song yet: what it took now it would
+    // lose again, and never ask for.
+    if followed.taken.get() == selected.0 || studio.awaits_song_of(&selected.1) {
         return false;
     }
+    followed.taken.set(selected.0);
     studio.take_selection(selected.1.clone())
 }
